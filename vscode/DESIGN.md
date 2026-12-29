@@ -204,7 +204,7 @@ vscode/
 
 | Check | Result |
 | :--- | :--- |
-| Unit tests | 47 passed |
+| Unit tests | 48 passed |
 | Contract tests | All 34 lines revealed, no CSP violations |
 | Editor tests | 19 of 19 passed in both editors |
 | Three upstream versions from August to October (prototype) | Built. Only task list items lost their line numbers |
