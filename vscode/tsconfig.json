@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "vscode"],
+    "noEmit": true
+  },
+  "include": ["extension", "webview", "shared", "scripts", "test", "../src/vite-env.d.ts", "../src/types/plantuml-core.d.ts"],
+  "references": []
+}
