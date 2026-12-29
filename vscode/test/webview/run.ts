@@ -140,6 +140,36 @@ try {
     }, start + 1);
     if (hit) missed.push(`line ${start + 1}: ${hit}`);
   }
+  // A range covers its first and last line, within one block or across several, and nothing after it.
+  const htmlAt = fixture.split('\n').findIndex((l) => l.startsWith('<div>'));
+  const numbered = targets.filter((line) => line !== htmlAt);
+  const ranges = [1, 2, 5].flatMap((step) => numbered.slice(step).map((end, i) => [numbered[i], end] as const));
+  const wrongRanges: string[] = [];
+  for (const [start, end] of ranges) {
+    await send({ type: 'reveal', uri, reveal: { start, end, highlight: true } });
+    const covered = await page.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const m = document.querySelector('.bk-reveal')!.getBoundingClientRect();
+      const lines: number[] = [];
+      const walker = document.createTreeWalker(document.querySelector('.markdown-preview')!, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const match of node.textContent!.matchAll(/@(\d+);/g)) {
+          const range = document.createRange();
+          range.setStart(node, match.index);
+          range.setEnd(node, match.index + 1);
+          const r = range.getBoundingClientRect();
+          const middle = (r.top + r.bottom) / 2;
+          if (middle >= m.top && middle <= m.bottom) lines.push(Number(match[1]) - 1);
+        }
+      }
+      return lines;
+    });
+    const inTableOrCode = (line: number) => /^(\||const )/.test(fixture.split('\n')[line]);
+    const extra = inTableOrCode(end) ? covered.filter((line) => line > end) : [];
+    if (!covered.includes(start) || !covered.includes(end) || extra.length > 0) wrongRanges.push(`${start + 1}-${end + 1}: ${covered.map((l) => l + 1)}`);
+  }
+  assert.deepEqual(wrongRanges, [], 'every range is highlighted');
+
   // Raw HTML blocks have no line number, so the block before them is revealed.
   const htmlLine = fixture.split('\n').findIndex((l) => l.startsWith('<div>')) + 1;
   assert.deepEqual(missed.filter((m) => !m.startsWith(`line ${htmlLine}:`)), [], 'every line can be revealed');

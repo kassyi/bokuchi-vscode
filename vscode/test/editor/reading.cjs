@@ -1,0 +1,137 @@
+/* eslint-disable */
+// Tests of the reading window. They need an editor without leftover floating windows, so they run on their own.
+const vscode = require('vscode');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+exports.run = async () => {
+  const results = [];
+  const save = (done) => fs.writeFileSync(process.env.BOKUCHI_RESULT, JSON.stringify({ version: vscode.version, done, results }));
+  const api = await vscode.extensions.getExtension('kassyi.bokuchi-vscode').activate();
+  const file = (name) => vscode.Uri.file(path.join(process.env.BOKUCHI_FIXTURES, name));
+  const range = (line) => new vscode.Range(line - 1, 0, line - 1, 0);
+  const until = async (check) => {
+    for (const end = Date.now() + 4000; Date.now() < end; await sleep(20)) if (check()) return true;
+    return false;
+  };
+  // tabGroups.all is not sorted by column.
+  const groups = () => [...vscode.window.tabGroups.all].sort((x, y) => x.viewColumn - y.viewColumn);
+  const check = async (name, action, test) => {
+    const started = Date.now();
+    let ok = false;
+    let error;
+    try {
+      await action();
+      ok = await until(test);
+    } catch (e) {
+      error = String(e);
+    }
+    const state = groups().map((g) => `${g.viewColumn}${g.isActive ? '*' : ''}: ${g.tabs.map((t) => t.label)}`);
+    results.push({ name, ok, ms: Date.now() - started, error, state, text: JSON.stringify([api.state()?.revealed, api.state()?.target]) });
+    save(false);
+  };
+  const isPreview = (tab) => tab?.input instanceof vscode.TabInputWebview && tab.input.viewType.includes('bokuchi.preview');
+  const shows = (group, uri) => group?.activeTab?.input?.uri?.toString() === uri.toString();
+  const revealed = (uri, line) => {
+    const s = api.state();
+    // A link to a line also highlights it. Selecting line 1 changes nothing, so no event reports it.
+    const highlighted = line === 1 || (s?.target?.start === line - 1 && s.target.highlight);
+    return s?.uri === uri.toString() && s.revealed?.uri === s.uri && s.revealed.line === line - 1 && highlighted;
+  };
+  /** Number of groups in the focused window. */
+  const inWindow = async () => {
+    const count = (g) => (g.groups ? g.groups.reduce((n, c) => n + count(c), 0) : 1);
+    return count(await vscode.commands.executeCommand('vscode.getEditorLayout'));
+  };
+  const a = file('a.md');
+  const b = file('b.md');
+  const reopened = file('reopened.md');
+  fs.writeFileSync(reopened.fsPath, 'one\n');
+  fs.writeFileSync(file('notes.txt').fsPath, 'notes');
+
+  // Reading window. The chats stand in for the Claude Code tabs, which have the same view type.
+  const isText = (t) => t.input instanceof vscode.TabInputText;
+  const chats = [];
+  const reader = () => groups().find((g) => g.viewColumn === api.state()?.column);
+  /** Only the preview is in the reading window, and no text tab is left among the chats. */
+  const read = (uri, line, total) => () =>
+    revealed(uri, line) && groups().length === total && isPreview(reader()?.activeTab) && reader().tabs.length === 1 &&
+    !groups().some((g) => g.viewColumn > 1 && g.tabs.some(isText));
+  await check('the reading window opens as a window of its own', async () => {
+    await vscode.window.showTextDocument(file('notes.txt'));
+    await vscode.commands.executeCommand('workbench.action.keepEditor');
+    for (let i = 0; i < 3; i++) {
+      chats.push(vscode.window.createWebviewPanel('claudeVSCodePanel', `chat${i}`, vscode.ViewColumn.Beside));
+      await until(() => groups().length === i + 2 && groups().find((g) => g.isActive)?.activeTab?.label === `chat${i}`);
+    }
+    await vscode.commands.executeCommand('bokuchi.openReadingWindow');
+    await until(() => groups().length === 5 && reader());
+    // The command describes the focused window, and the focus can take a moment to arrive.
+    for (let i = 0; i < 20 && (await inWindow()) !== 1; i++) await sleep(100);
+    if ((await inWindow()) !== 1) throw new Error('the reading window shares a window with other groups');
+  }, () => groups().length === 5 && reader()?.viewColumn === 5 && isPreview(reader().activeTab));
+  const claudeIn = async (uri, line, viewColumn) => {
+    const editor = await vscode.window.showTextDocument(uri, { viewColumn });
+    editor.selection = new vscode.Selection(range(line).start, range(line).end);
+  };
+  for (const [i, uri] of [a, b, a].entries()) {
+    const line = 21 + 10 * i;
+    await check(`a link opened over chat${i} moves to the reading window`, () => claudeIn(uri, line, chats[i].viewColumn), read(uri, line, 5));
+  }
+  for (const [name, panelColumn, uri, line] of [
+    ['a chat', () => chats[1].viewColumn, b, 61],
+    ['the preview', () => api.state().column, a, 61],
+  ]) {
+    await check(`a link opened in a new column next to ${name} moves too`, async () => {
+      // Opening a file in the group first gives it the focus. reveal() does not do that reliably across windows.
+      await vscode.window.showTextDocument(file('notes.txt'), { viewColumn: panelColumn(), preview: false });
+      await claudeIn(uri, line, vscode.ViewColumn.Beside);
+      const extra = groups().slice(1).flatMap((g) => g.tabs).filter((t) => t.label === 'notes.txt');
+      await vscode.window.tabGroups.close(extra, true);
+    }, read(uri, line, 5));
+  }
+  await check('a link opened over the preview does not cover it', () => claudeIn(a, 71, api.state().column), read(a, 71, 5));
+  await check('the reading window is still found after a chat closes', async () => {
+    chats.shift().dispose();
+    await until(() => groups().length === 4);
+    await claudeIn(b, 31, chats[0].viewColumn);
+  }, read(b, 31, 4));
+  let before = 0;
+  for (const [name, uri, line] of [
+    ['the same line in another file', a, 51],
+    ['another file in between', b, 31],
+    ['the same line again after that', a, 51],
+    ['the same line twice in a row', a, 51],
+  ]) {
+    await check(`${name} is highlighted, although the cursor was there before`, async () => {
+      before = api.state().highlights;
+      await claudeIn(uri, line, chats[0].viewColumn);
+    }, () => read(uri, line, 4)() && api.state().highlights > before);
+  }
+  await check('a link without a line starts at the top', async () => {
+    await vscode.window.showTextDocument(b, { viewColumn: chats[0].viewColumn });
+  }, () => read(b, 1, 4)() && !api.state().target?.highlight);
+  await check('a change on disk is shown although no tab is open', async () => {
+    await claudeIn(reopened, 1, chats[0].viewColumn);
+    if (!(await until(read(reopened, 1, 4)))) throw new Error('the file did not open');
+    await sleep(500);
+    fs.writeFileSync(reopened.fsPath, Array.from({ length: 40 }, (_, i) => `line ${i + 1}\n`).join('\n'));
+  }, () => api.state()?.content.includes('line 40'));
+  await check('the source button shows the file in the reading window', async () => {
+    await vscode.commands.executeCommand('bokuchi.showSource');
+    await sleep(600);
+  }, () => shows(reader(), reopened) && reader().tabs.length === 2);
+  await check('files in the main window stay there', async () => {
+    await claudeIn(a, 11, 1);
+    await sleep(600);
+  }, () => shows(groups()[0], a) && revealed(a, 11));
+  await check('nothing moves after the reading window is closed', async () => {
+    await vscode.window.tabGroups.close(groups().at(-1).tabs);
+    if (!(await until(() => !api.state()))) throw new Error('the preview is still open');
+    await claudeIn(b, 11, chats[0].viewColumn);
+    await sleep(600);
+  }, () => groups().some((g) => g.tabs.some((t) => t.label === 'chat1') && shows(g, b)));
+  save(true);
+};

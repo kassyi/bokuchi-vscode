@@ -3,6 +3,7 @@
   "command.openToSide": "Bokuchi を左に開く",
   "command.open": "Bokuchi を同じ場所に開く",
   "command.showSource": "ソースを開く",
+  "command.openReadingWindow": "読書ウィンドウを開く",
   "command.openSettings": "設定を開く",
   "config.theme": "プレビューのテーマ。auto は VS Code の配色（ライト / ダーク）に合わせます。",
   "config.zoom": "プレビューの拡大率。",

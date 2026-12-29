@@ -3,6 +3,7 @@
   "command.openToSide": "Open Bokuchi to the Left",
   "command.open": "Open Bokuchi",
   "command.showSource": "Show Source",
+  "command.openReadingWindow": "Open Reading Window",
   "command.openSettings": "Open Settings",
   "config.theme": "Theme of the preview. auto follows the VS Code color theme (light or dark).",
   "config.zoom": "Zoom level of the preview.",

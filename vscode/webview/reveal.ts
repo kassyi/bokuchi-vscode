@@ -15,24 +15,31 @@ export function findBlock(root: ParentNode, line: number): HTMLElement | undefin
   return found;
 }
 
+/** From the top of the first line to the bottom of the last one, which can be in another block. */
+function locate(first: HTMLElement, last: HTMLElement, target: RevealTarget): { top: number; bottom: number } {
+  const start = locateLine(first, target.start);
+  if (target.end <= target.start) return start;
+  return { top: start.top, bottom: Math.max(start.bottom, locateLine(last, target.end).bottom) };
+}
+
 /** Position of the line within the block, or the whole block when it cannot be determined. */
-function locate(block: HTMLElement, target: RevealTarget): { top: number; bottom: number } {
+function locateLine(block: HTMLElement, line: number): { top: number; bottom: number } {
   const whole = block.getBoundingClientRect();
   if (block.dataset.srcCode !== undefined) {
     const code = block.querySelector('pre code');
     const first = Number(block.dataset.srcCode);
-    const rectOf = (from: number, to: number) => {
-      const rect = code ? lineRange(code, from, to)?.getBoundingClientRect() : undefined;
+    const rectOf = (index: number) => {
+      const rect = code ? lineRange(code, index)?.getBoundingClientRect() : undefined;
       return rect && rect.height > 0 ? rect : undefined;
     };
-    const rect = rectOf(target.start - first, target.end - first);
+    const rect = rectOf(line - first);
     if (rect) return rect;
     // An empty last line is not drawn, so use the space below the line before it.
-    const before = rectOf(target.start - first - 1, target.start - first - 1);
+    const before = rectOf(line - first - 1);
     return before ? { top: before.bottom, bottom: before.bottom + before.height } : whole;
   }
   if (block.tagName === 'TABLE') {
-    const offset = target.start - Number(block.dataset.srcLine);
+    const offset = line - Number(block.dataset.srcLine);
     // The first line is the header and the second is the separator.
     const row = block.querySelectorAll('tr')[offset < 2 ? 0 : offset - 1];
     return row?.getBoundingClientRect() ?? whole;
@@ -40,14 +47,13 @@ function locate(block: HTMLElement, target: RevealTarget): { top: number; bottom
   return whole;
 }
 
-function lineRange(code: Element, from: number, to: number): Range | undefined {
+function lineRange(code: Element, line: number): Range | undefined {
   const lines = (code.textContent ?? '').split('\n');
-  if (from < 0 || from >= lines.length) return undefined;
-  const last = Math.min(Math.max(from, to), lines.length - 1);
-  const start = lines.slice(0, from).reduce((n, l) => n + l.length + 1, 0);
-  let end = lines.slice(0, last + 1).reduce((n, l) => n + l.length + 1, 0) - 1;
+  if (line < 0 || line >= lines.length) return undefined;
+  const start = lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0);
+  let end = start + lines[line].length;
   // An empty range has no size, so select the line break of an empty line.
-  if (end === start && last < lines.length - 1) end++;
+  if (end === start && line < lines.length - 1) end++;
   const range = document.createRange();
   const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
   let offset = 0;
@@ -113,22 +119,23 @@ export class Revealer {
   private move(scroller: HTMLElement, preview: HTMLElement, target: RevealTarget): void {
     this.stop?.();
     const block = findBlock(preview, target.start);
+    const last = findBlock(preview, target.end) ?? block;
     const marker = document.createElement('div');
     marker.className = 'bk-reveal';
     marker.setAttribute('aria-hidden', 'true');
 
     const place = () => {
       const view = scroller.getBoundingClientRect();
-      if (!block) {
+      if (!block || !last) {
         scroller.scrollTop = 0;
         return;
       }
-      if (!block.isConnected) {
+      if (!block.isConnected || !last.isConnected) {
         // Rendering again replaced the block, and its line may have moved. Keep the scroll position.
         this.stop?.();
         return;
       }
-      const { top, bottom } = locate(block, target);
+      const { top, bottom } = locate(block, last, target);
       const offset = top - view.top + scroller.scrollTop;
       const height = bottom - top;
       // Center the block if it fits; otherwise align its top.
