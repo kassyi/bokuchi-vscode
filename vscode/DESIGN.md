@@ -103,6 +103,7 @@ The `kind` of the selection event decides what to follow.
 - Column 1 is always in the main window, so files there stay, and the preview only follows them.
 - With the tab closed, no document event reports a change, so a file watcher loads the file again.
 - After the window is created, nothing depends on the active group. In tests with several windows, the focus often did not follow to another window, while the column of the preview was always right.
+- Only preview tabs are moved. Links in a chat open preview tabs; a double click in the Explorer makes a normal tab, which stays. A single click in the Explorer looks the same as a link. When `workbench.editor.enablePreview` is off, every tab is moved.
 - The API does not tell which window a group is in. A Markdown file moved to a floating window of its own can therefore count as "next to a chat" and move to the reading window.
 
 ## 4. Mapping Lines to the Preview

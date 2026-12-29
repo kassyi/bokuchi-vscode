@@ -31,7 +31,7 @@ For Antigravity, use `antigravity-ide` instead of `code` in the last line. Then 
 
 ### Reading window
 
-When many Claude Code chats are open side by side, a file opened from a chat ends up in a column too narrow to read. Run **Bokuchi: Open Reading Window** from the Command Palette, then widen the new window or move it to another screen. While it is open, a Markdown file that opens among the chats moves there. Close the window to turn this off.
+When many Claude Code chats are open side by side, a file opened from a chat ends up in a column too narrow to read. Run **Bokuchi: Open Reading Window** from the Command Palette, then widen the new window or move it to another screen. While it is open, a Markdown file that opens among the chats moves there. To keep a file open among the chats, double-click it in the Explorer. Close the window to turn this off.
 
 Edit in the text editor. Editing in the preview, Marp and export are not supported yet.
 

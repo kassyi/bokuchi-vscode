@@ -126,12 +126,30 @@ exports.run = async () => {
   await check('files in the main window stay there', async () => {
     await claudeIn(a, 11, 1);
     await sleep(600);
-  }, () => shows(groups()[0], a) && revealed(a, 11));
+    // The source covers the preview, and a hidden page may scroll only when it is shown again.
+    await vscode.window.tabGroups.close(reader().tabs.filter(isText));
+  }, () => shows(groups()[0], a) && isPreview(reader()?.activeTab) && revealed(a, 11));
   await check('a file open in the main window does not take over the preview', async () => {
     // Closing the tab of the link makes that file the active editor.
     await claudeIn(b, 11, chats[0].viewColumn);
     await sleep(1000);
   }, () => shows(groups()[0], a) && revealed(b, 11));
+  const kept = file('images.md');
+  const chatGroup = () => groups().find((g) => g.tabs.some((t) => t.label === 'chat1'));
+  const stays = () => chatGroup()?.tabs.some((t) => t.input?.uri?.toString() === kept.toString() && !t.isPreview);
+  await check('a file opened to stay is not closed', async () => {
+    await vscode.commands.executeCommand('vscode.open', kept, { viewColumn: chatGroup().viewColumn, preview: false });
+    await sleep(1000);
+  }, stays);
+  await check('a file is not closed when a second click keeps it open', async () => {
+    await vscode.window.tabGroups.close(chatGroup().tabs.filter(isText));
+    await sleep(300);
+    await vscode.commands.executeCommand('vscode.open', kept, { viewColumn: chatGroup().viewColumn });
+    await sleep(100);
+    // The Explorer does the same on the second click.
+    await vscode.commands.executeCommand('vscode.open', kept, { viewColumn: chatGroup().viewColumn, preview: false });
+    await sleep(1000);
+  }, stays);
   await check('nothing moves after the reading window is closed', async () => {
     await vscode.window.tabGroups.close(groups().at(-1).tabs);
     if (!(await until(() => !api.state()))) throw new Error('the preview is still open');

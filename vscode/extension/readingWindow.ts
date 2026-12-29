@@ -24,6 +24,14 @@ function markdownUri(tab: vscode.Tab): vscode.Uri | undefined {
   return uri?.scheme === 'file' && /\.(md|markdown)$/i.test(uri.path) ? uri : undefined;
 }
 
+/**
+ * Links in a chat open preview tabs. A double click in the Explorer, or "Keep Open", makes a normal tab, which the user wants to keep.
+ * Without preview tabs the two look the same, so every tab counts as opened by a link.
+ */
+function isKeptOpen(tab: vscode.Tab): boolean {
+  return !tab.isPreview && vscode.workspace.getConfiguration('workbench.editor').get('enablePreview', true);
+}
+
 function isVisible(document: vscode.TextDocument): boolean {
   return vscode.window.visibleTextEditors.some((editor) => editor.document === document);
 }
@@ -122,7 +130,7 @@ export class ReadingWindow implements vscode.Disposable {
       vscode.window.tabGroups.all
         .filter((group) => shouldMove(group, this.panel.viewColumn))
         .flatMap((group) => group.tabs)
-        .filter((tab) => markdownUri(tab)?.toString() === key && !tab.isDirty && !tab.isPinned);
+        .filter((tab) => markdownUri(tab)?.toString() === key && !tab.isDirty && !tab.isPinned && !isKeptOpen(tab));
     const misplacedEditors = () => {
       const columns = new Set(misplaced().map((tab) => tab.group.viewColumn));
       return vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === key && e.viewColumn !== undefined && columns.has(e.viewColumn));
@@ -154,10 +162,12 @@ export class ReadingWindow implements vscode.Disposable {
         this.parked.add(editor);
         editor.selection = new vscode.Selection(0, 0, 0, 0);
       }
+      const tabs = misplaced();
+      // The second click of a double click may have come in the meantime.
+      if (tabs.length === 0) return;
       // Close the tabs last. Bringing the preview to the front afterwards could cover a file that the next link has just opened.
       this.panel.reveal(this.panel.viewColumn);
-      const tabs = misplaced();
-      if (tabs.length > 0) await this.whileClosing(() => vscode.window.tabGroups.close(tabs, true));
+      await this.whileClosing(() => vscode.window.tabGroups.close(tabs, true));
     } catch (error) {
       console.error('Bokuchi: could not move the file to the reading window', error);
     } finally {
