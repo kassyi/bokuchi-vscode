@@ -8,6 +8,12 @@ body {
   pointer-events: none;
 }
 
+/* <picture> with a light and a dark image, see imageSrc.ts. */
+[data-scheme='dark'] img[data-bk-scheme='light'],
+[data-scheme='light'] img[data-bk-scheme='dark'] {
+  display: none;
+}
+
 .bk-reveal {
   position: absolute;
   left: 0;
