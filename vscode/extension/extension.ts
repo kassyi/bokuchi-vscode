@@ -48,7 +48,10 @@ async function attach(
     const done = same && (!target || (preview.lastTarget?.highlight && preview.lastTarget.start === target.start && preview.lastTarget.end === target.end));
     preview.show(shown, done ? undefined : (target ?? { start: 0, end: 0, highlight: false }));
   };
-  const window = new ReadingWindow(panel, show, preview.parked, (close) => preview.whileClosing(close));
+  const window = new ReadingWindow(panel, show, preview.parked, (close) => preview.whileClosing(close), (shown, selection) => {
+    preview.show(shown, selection ? targetOf(selection, true) : { start: 0, end: 0, highlight: false });
+    panel.reveal(panel.viewColumn);
+  });
   reading = window;
   preview.onDidChangeUri = (uri) => window.watch(uri);
   window.watch(preview.uri);

@@ -53,7 +53,8 @@
           "default": {},
           "additionalProperties": { "type": "string" },
           "description": "%config.variables%"
-        }
+        },
+        "bokuchi.catchChatLinks": { "type": "boolean", "default": false, "markdownDescription": "%config.catchChatLinks%" }
       }
     }
   },

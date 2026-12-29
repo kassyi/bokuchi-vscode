@@ -104,6 +104,7 @@ The `kind` of the selection event decides what to follow.
 - With the tab closed, no document event reports a change, so a file watcher loads the file again.
 - After the window is created, nothing depends on the active group. In tests with several windows, the focus often did not follow to another window, while the column of the preview was always right.
 - Only preview tabs are moved. Links in a chat open preview tabs; a double click in the Explorer makes a normal tab, which stays. A single click in the Explorer looks the same as a link. When `workbench.editor.enablePreview` is off, every tab is moved.
+- With `bokuchi.catchChatLinks`, no tab opens at all. `chatLinks.ts` replaces `showTextDocument` and `executeCommand` in the `vscode` object that the extension host created for Claude Code. Claude Code gets a stand-in for the text editor and selects the lines of the link in it. No tab is moved in this mode, because a tab among the chats was then not opened by a link. If the functions cannot be replaced, tabs are moved as before. If Claude Code opens links in some other way after an update, this cannot be detected, which is why the setting is off by default. Checked with Claude Code 2.1.358. The idea comes from [VS Code Bridge for Claude Code](https://github.com/Klaster1/vscode-bridge-for-claude-code).
 - The API does not tell which window a group is in. A Markdown file moved to a floating window of its own can therefore count as "next to a chat" and move to the reading window.
 
 ## 4. Mapping Lines to the Preview

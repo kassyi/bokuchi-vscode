@@ -9,7 +9,7 @@ interface Result { name: string; ok: boolean; ms: number; error?: string; state?
 
 const here = import.meta.dirname;
 const stage = path.resolve(here, '../../../dist/vscode');
-const suites = process.argv[2] ? [process.argv[2]] : ['suite', 'reading'];
+const suites = process.argv[2] ? [process.argv[2]] : ['suite', 'reading', 'links'];
 const editors = findEditors();
 if (editors.length === 0) {
   console.error('code / antigravity-ide was not found.');
@@ -32,7 +32,8 @@ async function run(editor: Editor, suite: string) {
   const resultFile = path.join(work, 'result.json');
   await runEditor(editor, [
     '--wait', `--user-data-dir=${path.join(work, 'user')}`, `--extensions-dir=${path.join(work, 'ext')}`,
-    `--extensionDevelopmentPath=${stage}`, `--extensionTestsPath=${path.join(here, `${suite}.cjs`)}`,
+    `--extensionDevelopmentPath=${stage}`, ...(suite === 'links' ? [`--extensionDevelopmentPath=${path.join(here, 'claude')}`] : []),
+    `--extensionTestsPath=${path.join(here, `${suite}.cjs`)}`,
     `--remote-debugging-port=${port}`, '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', fixtures,
   ], { BOKUCHI_RESULT: resultFile, BOKUCHI_FIXTURES: fixtures, BOKUCHI_PORT: String(port) }, 110_000);
   const report = fs.existsSync(resultFile)

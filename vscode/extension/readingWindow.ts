@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { catchChatLinks, isMarkdownFile } from './chatLinks';
 
 /** Webview type of the Claude Code chat tabs. VS Code adds a prefix to it. */
 const CHAT_VIEW_TYPE = 'claudeVSCodePanel';
@@ -21,7 +22,7 @@ function isChat(tab: vscode.Tab): boolean {
 
 function markdownUri(tab: vscode.Tab): vscode.Uri | undefined {
   const uri = tab.input instanceof vscode.TabInputText ? tab.input.uri : undefined;
-  return uri?.scheme === 'file' && /\.(md|markdown)$/i.test(uri.path) ? uri : undefined;
+  return uri && isMarkdownFile(uri) ? uri : undefined;
 }
 
 /**
@@ -69,6 +70,8 @@ export class ReadingWindow implements vscode.Disposable {
   private disposed = false;
   /** Source opened on purpose, which must stay. */
   private kept: string | undefined;
+  /** Set while the links of the chats come here directly. No tab needs to be moved then. */
+  private links: vscode.Disposable | undefined;
 
   constructor(
     private readonly panel: vscode.WebviewPanel,
@@ -78,6 +81,8 @@ export class ReadingWindow implements vscode.Disposable {
     private readonly parked: WeakSet<vscode.TextEditor>,
     /** Runs the closing of tabs, during which the preview must not follow the active editor. */
     private readonly whileClosing: (close: () => Thenable<unknown>) => Promise<void>,
+    /** Shows a link that was caught before a text editor opened. */
+    private readonly showLink: (document: vscode.TextDocument, selection?: vscode.Selection) => void,
   ) {
     this.disposables.push(
       vscode.window.tabGroups.onDidChangeTabs(({ opened }) => {
@@ -86,7 +91,18 @@ export class ReadingWindow implements vscode.Disposable {
           if (uri) void this.onOpened(uri);
         }
       }),
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (event.affectsConfiguration('bokuchi.catchChatLinks')) this.updateLinks();
+      }),
+      // Claude Code may be installed or updated later.
+      vscode.extensions.onDidChange(() => this.updateLinks()),
     );
+    this.updateLinks();
+  }
+
+  private updateLinks(): void {
+    this.links?.dispose();
+    this.links = vscode.workspace.getConfiguration('bokuchi').get('catchChatLinks', false) ? catchChatLinks(this.showLink) : undefined;
   }
 
   keepNext(uri: vscode.Uri): void {
@@ -127,7 +143,7 @@ export class ReadingWindow implements vscode.Disposable {
     }
     // Tab objects are replaced when the layout changes, so look them up again each time.
     const misplaced = () =>
-      vscode.window.tabGroups.all
+      this.links ? [] : vscode.window.tabGroups.all
         .filter((group) => shouldMove(group, this.panel.viewColumn))
         .flatMap((group) => group.tabs)
         .filter((tab) => markdownUri(tab)?.toString() === key && !tab.isDirty && !tab.isPinned && !isKeptOpen(tab));
@@ -177,6 +193,7 @@ export class ReadingWindow implements vscode.Disposable {
 
   dispose(): void {
     this.disposed = true;
+    this.links?.dispose();
     this.watcher?.dispose();
     for (const d of this.disposables) d.dispose();
   }
