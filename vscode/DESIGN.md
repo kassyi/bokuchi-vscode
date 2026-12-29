@@ -109,7 +109,11 @@ flowchart LR
 
 ### `path:line` links inside the preview (not implemented)
 
-Clicking `[text](src/foo.ts:42)` would open line 42 in VS Code. Upstream ignores relative links, so a parent element has to handle the click first. The sanitizer removes the `href` of links without a folder, such as `foo.ts:42`, so the target has to be moved to a `data-*` attribute beforehand.
+```md
+[text](src/foo.ts:42)
+```
+
+Clicking such a link would open line 42 in VS Code. Upstream ignores relative links, so a parent element has to handle the click first. The sanitizer removes the `href` of links without a folder, such as `foo.ts:42`, so the target has to be moved to a `data-*` attribute beforehand.
 
 ## 5. Syncing the Content
 
