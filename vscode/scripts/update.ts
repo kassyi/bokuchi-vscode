@@ -25,8 +25,13 @@ function stop(message: string): never {
   process.exit(1);
 }
 
-if (git(repo, 'status', '--porcelain')) stop('There are uncommitted changes. Commit or stash them first.');
-if (git(repo, 'branch', '--show-current') !== 'main') stop('Run this on the main branch.');
+const onMain = () => git(repo, 'branch', '--show-current') === 'main';
+
+// A local tool appends to .gitignore, see check-scope.ts.
+if (git(repo, 'status', '--porcelain', '--', ':/', ':(top,exclude).gitignore')) stop('There are uncommitted changes. Commit or stash them first.');
+if (!onMain()) stop('Run this on the main branch.');
+const editors = flags.has('--no-install') ? [] : findEditors();
+if (editors.length === 0 && !flags.has('--no-install')) stop('No editor was found on PATH. Use --no-install to update without installing.');
 if (!git(repo, 'remote').split('\n').includes('upstream')) git(repo, 'remote', 'add', 'upstream', UPSTREAM);
 console.log('Fetching upstream...');
 git(repo, 'fetch', '--no-tags', 'upstream', 'main');
@@ -41,11 +46,15 @@ console.log(`Commits to merge:\n${incoming}\n`);
 const tree = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bokuchi-update-')), 'repo');
 git(repo, 'worktree', 'add', '--detach', tree, 'HEAD');
 
-function fail(name: string): never {
+/** Stops before anything outside the worktree has changed. */
+function abort(reason: string): never {
   stop(
-    `"${name}" failed. main and the installed extension were not changed.\n` +
+    `${reason} main and the installed extension were not changed.\n` +
       `Worktree for investigation: ${tree}\nTo remove it: git worktree remove --force "${tree}"`,
   );
+}
+function fail(name: string): never {
+  abort(`"${name}" failed.`);
 }
 
 function step(name: string, script: string): void {
@@ -79,18 +88,29 @@ step('Contract tests', 'test:webview');
 step('Package', 'package');
 if (!flags.has('--skip-editor')) step('Editor tests', 'test:editor');
 
+// The tests take minutes, and the repository may have changed in the meantime.
+if (!onMain()) abort('The repository is no longer on the main branch.');
+if (spawnSync('git', ['merge', '--ff-only', git(tree, 'rev-parse', 'HEAD')], { cwd: repo, stdio: 'inherit' }).status !== 0) {
+  abort('main could not be moved to the tested commit.');
+}
 const vsix = path.join(repo, 'dist/bokuchi-vscode.vsix');
 fs.mkdirSync(path.dirname(vsix), { recursive: true });
 fs.copyFileSync(path.join(tree, 'dist/bokuchi-vscode.vsix'), vsix);
-git(repo, 'merge', '--ff-only', git(tree, 'rev-parse', 'HEAD'));
-git(repo, 'worktree', 'remove', '--force', tree);
 console.log('\nmain is up to date (not pushed).');
+try {
+  git(repo, 'worktree', 'remove', '--force', tree);
+  fs.rmdirSync(path.dirname(tree));
+} catch {
+  console.warn(`Could not delete the temporary worktree: ${tree}`);
+}
 
-if (!flags.has('--no-install')) {
-  for (const editor of findEditors()) {
-    const code = await runEditor(editor, ['--install-extension', vsix, '--force']);
-    console.log(code === 0 ? `Installed into ${editor.name}.` : `Could not install into ${editor.name} (exit code ${code}).`);
-    if (code !== 0) process.exitCode = 1;
+for (const editor of editors) {
+  const code = await runEditor(editor, ['--install-extension', vsix, '--force']);
+  if (code === 0) {
+    console.log(`Installed into ${editor.name}. Reload its open windows.`);
+  } else {
+    // Running the update again would stop at "Already up to date".
+    console.error(`Could not install into ${editor.name} (exit code ${code}). To try again:\n  ${editor.name} --install-extension "${vsix}" --force`);
+    process.exitCode = 1;
   }
-  console.log('Reload any open editor windows.');
 }
