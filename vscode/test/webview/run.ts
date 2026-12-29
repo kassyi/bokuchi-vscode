@@ -71,6 +71,8 @@ try {
     return {
       katex: count('.katex'),
       mermaid: count('.mermaid-diagram svg'),
+      plantuml: count('.plantuml-diagram svg'),
+      diagramErrors: count('.mermaid-error, .plantuml-error'),
       codeAsDiagram: count('code.language-plantuml, code.language-mermaid'),
       copy: count('.code-copy-button'),
       checkbox: count('.markdown-checkbox'),
@@ -93,6 +95,8 @@ try {
   assert.ok(facts.tagged > 35, 'blocks have line numbers');
   assert.ok(facts.katex >= 2);
   assert.equal(facts.mermaid, 1);
+  assert.equal(facts.plantuml, 1);
+  assert.equal(facts.diagramErrors, 0);
   assert.equal(facts.codeAsDiagram, 0, 'PlantUML and Mermaid became diagrams');
   assert.equal(facts.copy, 2);
   assert.equal(facts.checkbox, 2);

@@ -68,10 +68,11 @@ exports.run = async () => {
   await step('Quick Open (file in history)', () => quickOpen('a.md:41'), a, 41);
   await step('a line after an edit', async () => {
     const edit = new vscode.WorkspaceEdit();
-    edit.insert(a, new vscode.Position(0, 0), 'new\n\n');
+    // Only odd lines hold text. Shift them by an odd number, so that the line below is empty in the old content.
+    edit.insert(a, new vscode.Position(0, 0), 'new\n\n\n');
     await vscode.workspace.applyEdit(edit);
-    await open(a, 63);
-  }, a, 63);
+    await open(a, 64);
+  }, a, 64);
   await vscode.commands.executeCommand('workbench.action.files.revert');
 
   const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs);
@@ -122,7 +123,8 @@ exports.run = async () => {
       await sleep(700);
       await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
     }
-  }, () => isPreview(groups()[0].activeTab) && groups()[0].tabs.length === 1);
+    // The settings are the only tab without an input type.
+  }, () => isPreview(groups()[0].activeTab) && groups()[0].tabs.length === 1 && groups()[1].tabs.some((t) => !t.input));
   const images = file('images.md');
   await check('local images are drawn', async () => {
     // The count comes with a reveal, so reveal again until the images have loaded.
