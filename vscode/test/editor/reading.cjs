@@ -134,6 +134,25 @@ exports.run = async () => {
     await claudeIn(b, 11, chats[0].viewColumn);
     await sleep(1000);
   }, () => shows(groups()[0], a) && revealed(b, 11));
+  await check('the newer of two links wins, although the older one has no line', async () => {
+    await vscode.window.showTextDocument(a, { viewColumn: chats[0].viewColumn });
+    await sleep(80);
+    await claudeIn(b, 31, chats[1].viewColumn);
+    await sleep(1000);
+  }, read(b, 31, 4));
+  await check('a file opened in a column that was already there is not closed', async () => {
+    await vscode.window.showTextDocument(file('notes.txt'), { viewColumn: chats[1].viewColumn });
+    await vscode.commands.executeCommand('workbench.action.newGroupRight');
+    await sleep(1800);
+    await vscode.window.showTextDocument(b, { viewColumn: vscode.window.tabGroups.activeTabGroup.viewColumn });
+    await sleep(1000);
+  }, () => groups().slice(1).some((g) => g.tabs.length === 1 && shows(g, b)));
+  await check('a link does not close a copy in another column', async () => {
+    await claudeIn(b, 41, chats[0].viewColumn);
+    await sleep(1000);
+  }, () => revealed(b, 41) && groups().slice(1).filter((g) => g.tabs.some((t) => t.label === 'b.md')).length === 1);
+  await vscode.window.tabGroups.close(groups().slice(1).flatMap((g) => g.tabs).filter(isText));
+  await until(() => groups().length === 4);
   const kept = file('images.md');
   const chatGroup = () => groups().find((g) => g.tabs.some((t) => t.label === 'chat1'));
   const stays = () => chatGroup()?.tabs.some((t) => t.input?.uri?.toString() === kept.toString() && !t.isPreview);

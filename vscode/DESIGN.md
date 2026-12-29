@@ -96,11 +96,11 @@ The `kind` of the selection event decides what to follow.
 
 - a group that has a Claude Code chat
 - the group of the preview
-- a new group with only that file, next to one of the above
+- a new group with only that file, next to one of the above. A column that was already there does not count
 
 - The tab closes as soon as the link has selected its line. A link without a line sends nothing more, so its tab closes 250 ms after the text editor has appeared. Files with unsaved changes and pinned tabs are never closed.
 - Before the tab closes, the cursor goes back to line 1. VS Code restores it the next time, and a link to the line where it already is would fire no selection event.
-- Column 1 is always in the main window, so files there stay, and the preview only follows them.
+- Column 1 is always in the main window. Unless it has a chat, files there stay, and the preview only follows them.
 - With the tab closed, no document event reports a change, so a file watcher loads the file again.
 - After the window is created, nothing depends on the active group. In tests with several windows, the focus often did not follow to another window, while the column of the preview was always right.
 - Only preview tabs are moved. Links in a chat open preview tabs; a double click in the Explorer makes a normal tab, which stays. A single click in the Explorer looks the same as a link. When `workbench.editor.enablePreview` is off, every tab is moved.

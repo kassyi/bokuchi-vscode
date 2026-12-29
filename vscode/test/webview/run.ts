@@ -165,7 +165,9 @@ try {
       return lines;
     });
     const inTableOrCode = (line: number) => /^(\||const )/.test(fixture.split('\n')[line]);
-    const extra = inTableOrCode(end) ? covered.filter((line) => line > end) : [];
+    // The lines of one paragraph are highlighted together. A blank line starts the next block.
+    const nextBlock = (line: number) => fixture.split('\n').slice(end + 1, line).some((l) => l.trim() === '');
+    const extra = covered.filter((line) => line > end && (inTableOrCode(end) || nextBlock(line)));
     if (!covered.includes(start) || !covered.includes(end) || extra.length > 0) wrongRanges.push(`${start + 1}-${end + 1}: ${covered.map((l) => l + 1)}`);
   }
   assert.deepEqual(wrongRanges, [], 'every range is highlighted');

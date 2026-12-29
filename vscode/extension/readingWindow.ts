@@ -6,6 +6,9 @@ const CHAT_VIEW_TYPE = 'claudeVSCodePanel';
 /** A link opens the file first and selects the line afterwards. Without a line nothing follows, so stop waiting after this time. */
 const SELECTION_DELAY_MS = 250;
 
+/** How long a column counts as new. A link that opens beside a chat creates the column just before the tab. */
+const NEW_COLUMN_MS = 1500;
+
 const EMPTY_SCHEME = 'bokuchi-empty';
 /** Shown until the first file is opened. */
 export const EMPTY_URI = vscode.Uri.from({ scheme: EMPTY_SCHEME, path: '/Bokuchi.md' });
@@ -55,11 +58,11 @@ export async function openFloatingWindow(): Promise<vscode.ViewColumn> {
 
 /**
  * Whether a file in this group should move to the reading window. It should if the group is the reading window itself,
- * has a chat, or was split off next to one of these. Column 1 is always in the main window, where files open normally.
+ * has a chat, or was just split off next to one of these. Without a chat, column 1 is where files open normally.
  */
-function shouldMove(group: vscode.TabGroup, readingColumn: vscode.ViewColumn | undefined): boolean {
+function shouldMove(group: vscode.TabGroup, readingColumn: vscode.ViewColumn | undefined, isNew: boolean): boolean {
   if (group.viewColumn === readingColumn || group.tabs.some(isChat)) return true;
-  if (group.viewColumn === 1 || group.tabs.length !== 1) return false;
+  if (!isNew || group.viewColumn === 1 || group.tabs.length !== 1) return false;
   return vscode.window.tabGroups.all.some((g) => Math.abs(g.viewColumn - group.viewColumn) === 1 && (g.viewColumn === readingColumn || g.tabs.some(isChat)));
 }
 
@@ -70,6 +73,10 @@ export class ReadingWindow implements vscode.Disposable {
   private disposed = false;
   /** Source opened on purpose, which must stay. */
   private kept: string | undefined;
+  /** Number of files opened so far. Only the last one may change the preview. */
+  private opens = 0;
+  /** When each column was last created. */
+  private readonly created = new Map<vscode.ViewColumn, number>();
   /** Set while the links of the chats come here directly. No tab needs to be moved then. */
   private links: vscode.Disposable | undefined;
 
@@ -88,8 +95,11 @@ export class ReadingWindow implements vscode.Disposable {
       vscode.window.tabGroups.onDidChangeTabs(({ opened }) => {
         for (const tab of opened) {
           const uri = markdownUri(tab);
-          if (uri) void this.onOpened(uri);
+          if (uri) void this.onOpened(uri, tab.group.viewColumn);
         }
+      }),
+      vscode.window.tabGroups.onDidChangeTabGroups(({ opened }) => {
+        for (const group of opened) this.created.set(group.viewColumn, Date.now());
       }),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration('bokuchi.catchChatLinks')) this.updateLinks();
@@ -135,18 +145,26 @@ export class ReadingWindow implements vscode.Disposable {
     this.watcher = current;
   }
 
-  private async onOpened(uri: vscode.Uri): Promise<void> {
+  private async onOpened(uri: vscode.Uri, column: vscode.ViewColumn): Promise<void> {
     const key = uri.toString();
     if (this.kept === key) {
       this.kept = undefined;
       return;
     }
+    const id = ++this.opens;
+    const isLast = () => id === this.opens;
+    const openedAt = Date.now();
+    let isNew = false;
     // Tab objects are replaced when the layout changes, so look them up again each time.
-    const misplaced = () =>
-      this.links ? [] : vscode.window.tabGroups.all
-        .filter((group) => shouldMove(group, this.panel.viewColumn))
+    const misplaced = () => {
+      if (this.links) return [];
+      const copies = vscode.window.tabGroups.all
+        .filter((group) => shouldMove(group, this.panel.viewColumn, isNew))
         .flatMap((group) => group.tabs)
         .filter((tab) => markdownUri(tab)?.toString() === key && !tab.isDirty && !tab.isPinned && !isKeptOpen(tab));
+      // Leave a copy that was open in another column. The columns may have been renumbered, so a single copy is always ours.
+      return copies.length > 1 ? copies.filter((tab) => tab.group.viewColumn === column) : copies;
+    };
     const misplacedEditors = () => {
       const columns = new Set(misplaced().map((tab) => tab.group.viewColumn));
       return vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === key && e.viewColumn !== undefined && columns.has(e.viewColumn));
@@ -161,19 +179,23 @@ export class ReadingWindow implements vscode.Disposable {
     try {
       const document = await vscode.workspace.openTextDocument(uri);
       if (this.disposed) return;
+      // The event for the new column may arrive after the one for the tab.
+      isNew = openedAt - (this.created.get(column) ?? 0) < NEW_COLUMN_MS;
       const stays = misplaced().length === 0;
-      if (!stays) this.show(document);
+      if (!stays && isLast()) this.show(document);
       // The first file can take long to appear, and the line is selected only after that.
       for (const end = Date.now() + 2000; !isVisible(document) && Date.now() < end; ) await sleep(20);
       await Promise.race([selected, sleep(SELECTION_DELAY_MS)]);
       if (this.disposed) return;
       if (stays) {
+        if (!isLast()) return;
         // Follow it too: the focus does not always move to another window. A new tab becomes active only after the event.
         if (vscode.window.tabGroups.all.some(({ activeTab }) => activeTab && markdownUri(activeTab)?.toString() === key)) this.show(document);
         return;
       }
-      for (const editor of misplacedEditors()) {
-        this.show(editor.document, editor);
+      const editors = misplacedEditors();
+      for (const editor of editors) {
+        if (isLast()) this.show(editor.document, editor);
         // VS Code restores the cursor the next time. If it were already on the requested line, no event would report the link.
         this.parked.add(editor);
         editor.selection = new vscode.Selection(0, 0, 0, 0);
@@ -184,6 +206,8 @@ export class ReadingWindow implements vscode.Disposable {
       // Close the tabs last. Bringing the preview to the front afterwards could cover a file that the next link has just opened.
       this.panel.reveal(this.panel.viewColumn);
       await this.whileClosing(() => vscode.window.tabGroups.close(tabs, true));
+      // If a tab could not be closed, follow its links again.
+      for (const editor of editors) if (vscode.window.visibleTextEditors.includes(editor)) this.parked.delete(editor);
     } catch (error) {
       console.error('Bokuchi: could not move the file to the reading window', error);
     } finally {
