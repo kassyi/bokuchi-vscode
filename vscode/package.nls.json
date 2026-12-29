@@ -1,8 +1,9 @@
 {
   "description": "Shows the Bokuchi Markdown preview in a VS Code tab and follows path:line jumps.",
-  "command.openToSide": "Open Bokuchi to the Side",
+  "command.openToSide": "Open Bokuchi to the Left",
   "command.open": "Open Bokuchi",
   "command.showSource": "Show Source",
+  "command.openSettings": "Open Settings",
   "config.theme": "Theme of the preview. auto follows the VS Code color theme (light or dark).",
   "config.zoom": "Zoom level of the preview.",
   "config.fontFamily": "Font of the preview text. Empty uses the Bokuchi default.",

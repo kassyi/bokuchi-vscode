@@ -16,8 +16,9 @@
   "contributes": {
     "commands": [
       { "command": "bokuchi.openToSide", "title": "%command.openToSide%", "category": "Bokuchi", "icon": "$(book)" },
-      { "command": "bokuchi.open", "title": "%command.open%", "category": "Bokuchi" },
-      { "command": "bokuchi.showSource", "title": "%command.showSource%", "category": "Bokuchi", "icon": "$(go-to-file)" }
+      { "command": "bokuchi.open", "title": "%command.open%", "category": "Bokuchi", "icon": "$(book)" },
+      { "command": "bokuchi.showSource", "title": "%command.showSource%", "category": "Bokuchi", "icon": "$(book)" },
+      { "command": "bokuchi.openSettings", "title": "%command.openSettings%", "category": "Bokuchi" }
     ],
     "menus": {
       "editor/title": [

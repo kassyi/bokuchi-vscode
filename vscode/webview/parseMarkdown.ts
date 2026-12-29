@@ -6,6 +6,7 @@ import { Marked, type MarkedOptions, type Token, type Tokens } from 'marked';
 import { parseMarkdownToHtml as original, type ParseMarkdownOptions } from '../../src/utils/parseMarkdown';
 import { fixCjkEmphasis } from '../../src/utils/cjkEmphasis';
 import { githubAlertsExtension } from '../../src/utils/githubAlerts';
+import { rewriteImageSources } from './imageSrc';
 import { mapLines } from './lineMap';
 import { currentRun } from './run';
 
@@ -128,5 +129,5 @@ export async function parseMarkdownToHtml(markdown: string, options: ParseMarkdo
 
   const html = await original(markdown, options);
   // Tells reveal.ts which run is on screen.
-  return `${html}<span data-src-run="${run.id}"></span>`;
+  return `${rewriteImageSources(html)}<span data-src-run="${run.id}"></span>`;
 }

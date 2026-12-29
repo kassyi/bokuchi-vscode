@@ -1,8 +1,9 @@
 {
   "description": "Bokuchi の Markdown プレビューを VS Code のタブで表示し、path:line の移動に追従します。",
-  "command.openToSide": "Bokuchi を横に開く",
+  "command.openToSide": "Bokuchi を左に開く",
   "command.open": "Bokuchi を同じ場所に開く",
   "command.showSource": "ソースを開く",
+  "command.openSettings": "設定を開く",
   "config.theme": "プレビューのテーマ。auto は VS Code の配色（ライト / ダーク）に合わせます。",
   "config.zoom": "プレビューの拡大率。",
   "config.fontFamily": "プレビュー本文のフォント名。空の場合は Bokuchi の既定値。",

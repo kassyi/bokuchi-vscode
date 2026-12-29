@@ -37,13 +37,15 @@ try {
   });
   await page.addInitScript(() => {
     const posted: unknown[] = [];
+    const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const png = Uint8Array.from(atob(pixel), (c) => c.charCodeAt(0));
     Object.assign(window, {
       posted,
       acquireVsCodeApi: () => ({
         setState() {},
         postMessage(m: { type: string; id: number }) {
           posted.push(m);
-          if (m.type === 'request') window.postMessage({ type: 'response', id: m.id, ok: true, value: new Uint8Array([1]) }, '*');
+          if (m.type === 'request') window.postMessage({ type: 'response', id: m.id, ok: true, value: png }, '*');
         },
       }),
     });
@@ -57,7 +59,7 @@ try {
     type: 'settings',
     settings: {
       theme: 'auto', zoom: 1, fontFamily: '', tableLayout: 'auto-wrap', enableKatex: true, enableMermaid: true,
-      enablePlantUml: true, enableEmoji: true, variables: fixtureVariables, language: 'ja',
+      enablePlantUml: true, enableEmoji: true, variables: fixtureVariables, language: 'ja', settingsLabel: 'Settings',
     },
   });
   await send({ type: 'document', uri, path: '/p:/docs/a.md', content: fixture });
@@ -76,7 +78,7 @@ try {
       image: preview.querySelector('img')?.getAttribute('src')?.slice(0, 5),
       imageRequest: (window as any).posted.find((m: any) => m.request?.method === 'readImage')?.request.path,
       headerButtons: [...document.querySelectorAll('button[aria-label]:not(.code-copy-button)')].map(
-        (e) => `${e.getAttribute('aria-label')}:${e.getClientRects().length > 0 ? 'visible' : 'hidden'}`,
+        (e) => `${e.getAttribute('aria-label')}:${e.checkVisibility({ visibilityProperty: true }) ? 'visible' : 'hidden'}`,
       ),
       wrong: [...preview.querySelectorAll('[data-src-line]')].flatMap((e) => {
         const own = /@(\d+);/.exec(e.textContent ?? '');
@@ -97,9 +99,16 @@ try {
   assert.equal(facts.alert, 1);
   assert.equal(facts.image, 'blob:');
   assert.equal(facts.imageRequest, '/p:/docs/img/my pic.png');
-  assert.equal(facts.headerButtons.length, 2);
+  assert.equal(facts.headerButtons.length, 3);
   assert.match(facts.headerButtons[0], /:visible$/, 'the text direction button is visible');
   assert.match(facts.headerButtons[1], /:hidden$/, 'the export button is hidden');
+  assert.equal(facts.headerButtons[2], 'Settings:visible');
+  const place = (nth: number) => page.locator('button[aria-label]:not(.code-copy-button)').nth(nth).boundingBox();
+  assert.deepEqual(await place(2), await place(1), 'the settings button takes the place of the export button');
+  await page.click('button[aria-label="Settings"]');
+  assert.ok(await page.evaluate(() => (window as any).posted.some((m: any) => m.request?.method === 'openSettings')));
+
+  await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.markdown-preview img')!.naturalWidth === 1);
 
   // Reveal every numbered line and check that the highlight covers it.
   const targets = fixture.split('\n').flatMap((line, i) => (/@\d+;/.test(line) ? [i] : []));

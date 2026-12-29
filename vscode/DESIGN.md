@@ -46,7 +46,7 @@ flowchart LR
 | Tauri call | Replacement in VS Code |
 | :--- | :--- |
 | Variable expansion, `process_markdown` | The same logic in TypeScript |
-| Reading images, `readFile` | `workspace.fs`, limited to the workspace and the document's folder |
+| Reading images, `readFile` | `workspace.fs`, limited to the workspace and the document's folder. The wrapper first rewrites paths that upstream cannot resolve, such as `a.svg?v=1`, `/img/a.png` and `C:/docs/a.png` |
 | External links, `openUrl` | `env.openExternal` |
 | Clipboard | `env.clipboard` |
 
@@ -64,7 +64,7 @@ sequenceDiagram
   participant B as Bokuchi tab
   User->>Text: open a.md
   User->>P: press the button at the top right
-  P->>B: open to the side with the content and cursor line
+  P->>B: open to the left with the content and cursor line
   User->>Text: click b.md:80
   Text->>P: b.md became active
   P->>B: content of b.md
@@ -82,6 +82,9 @@ The `kind` of the selection event decides what to follow.
 | `Keyboard` / `Mouse` | Normal editing and clicks | Nothing |
 
 - Only one Bokuchi tab is open at a time. It is restored when the window reloads.
+- The button always opens it in a new group left of the text editor, in the same window. If Bokuchi is open in another place or in a floating window, it moves there.
+- The API does not tell which window a group is in. When there are several windows, the button therefore always creates the tab again.
+- The group is locked, so links and files opened while the preview has focus do not cover it. An extension that explicitly opens a file in the first column still can.
 - It follows Markdown with the `file:` or `untitled:` scheme only, so the base side of a diff is ignored.
 - For 3 seconds after a reveal, it corrects the position while diagrams and images change the layout. Scrolling or any other input stops this.
 - If the cursor is already on the line, clicking the same link again fires no selection event, so Bokuchi does not move.
@@ -186,6 +189,7 @@ vscode/
     upstream.ts           all imports from src/
     parseMarkdown.ts      wrapper that adds line numbers
     lineMap.ts            line map
+    imageSrc.ts           local image paths
     reveal.ts             scrolling and highlighting
     variables.ts          variable expansion
     shims/                stand-ins for @tauri-apps/*
@@ -201,9 +205,9 @@ vscode/
 
 | Check | Result |
 | :--- | :--- |
-| Unit tests | 47 passed |
+| Unit tests | 74 passed |
 | Contract tests | All 34 lines revealed, no CSP violations |
-| Editor tests | 9 of 9 passed in both editors |
+| Editor tests | 20 of 20 passed in both editors |
 | Three upstream versions from August to October (prototype) | Built. Only task list items lost their line numbers |
 
 Not tested:

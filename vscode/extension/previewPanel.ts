@@ -28,6 +28,7 @@ function readSettings(): PreviewSettingsMessage {
     enableEmoji: c.get('enableEmoji', true),
     variables: c.get('variables', {}),
     language: vscode.env.language,
+    settingsLabel: vscode.l10n.t('Open Bokuchi Settings'),
   };
 }
 
@@ -39,7 +40,7 @@ export class PreviewPanel {
   /** Reveal target that arrived before the webview was ready. */
   private pendingReveal: RevealTarget | undefined;
   /** Used by the editor tests. */
-  lastRevealed: { uri: string; line: number } | undefined;
+  lastRevealed: { uri: string; line: number; loadedImages: number } | undefined;
 
   static async create(
     context: vscode.ExtensionContext,
@@ -167,7 +168,7 @@ export class PreviewPanel {
         return;
       }
       case 'revealed':
-        this.lastRevealed = { uri: message.uri, line: message.line };
+        this.lastRevealed = { uri: message.uri, line: message.line, loadedImages: message.loadedImages };
         return;
       case 'request':
         this.handle(message.request).then(
@@ -186,9 +187,12 @@ export class PreviewPanel {
         const roots = [vscode.Uri.joinPath(uri, '..').path];
         const folder = vscode.workspace.getWorkspaceFolder(uri);
         if (folder) roots.push(folder.uri.path);
-        const allowed = resolveAllowedImage(request.path, roots, process.platform === 'win32');
+        // A path such as /img/a.png is absolute, or relative to the workspace folder as on GitHub.
+        const candidates = request.rooted ? [request.path, roots.at(-1)! + request.path] : [request.path];
+        const allowed = candidates.map((p) => resolveAllowedImage(p, roots, process.platform === 'win32')).find(Boolean);
         if (!allowed) throw new Error(`Image path is not allowed: ${request.path}`);
-        return vscode.workspace.fs.readFile(uri.with({ path: allowed }));
+        // VS Code checks the class name and would send a Buffer as JSON, so copy it to a plain Uint8Array.
+        return new Uint8Array(await vscode.workspace.fs.readFile(uri.with({ path: allowed })));
       }
       case 'openExternal': {
         const url = vscode.Uri.parse(request.url, true);
@@ -197,6 +201,9 @@ export class PreviewPanel {
       }
       case 'writeClipboard':
         return vscode.env.clipboard.writeText(request.text);
+      case 'openSettings':
+        await vscode.commands.executeCommand('bokuchi.openSettings', true);
+        return undefined;
       default:
         throw new Error('Unsupported request');
     }

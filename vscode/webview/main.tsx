@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Settings } from '@mui/icons-material';
+import { IconButton, Tooltip } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import type { PreviewSettingsMessage } from '../shared/protocol';
-import { onMessage, post, saveState } from './host';
+import { onMessage, post, request, saveState } from './host';
 import { Revealer } from './reveal';
 import {
   applyThemeToDocument,
@@ -41,7 +43,10 @@ function App() {
 
   useEffect(() => {
     let shown = { uri: '', content: '' };
-    const revealer = new Revealer(rootRef.current!, (line) => post({ type: 'revealed', uri: shown.uri, line }));
+    const revealer = new Revealer(rootRef.current!, (line) => {
+      const loadedImages = [...rootRef.current!.querySelectorAll('img')].filter((img) => img.naturalWidth > 0).length;
+      post({ type: 'revealed', uri: shown.uri, line, loadedImages });
+    });
     const unsubscribe = onMessage((message) => {
       switch (message.type) {
         case 'settings':
@@ -99,8 +104,8 @@ function App() {
 
   return (
     <div ref={rootRef} style={{ height: '100vh' }}>
-      {/* Export is not implemented, so hide its button. The translated label is the only way to identify it. */}
-      <style>{`button[aria-label=${JSON.stringify(exportLabel)}] { display: none; }`}</style>
+      {/* Export is not implemented, so hide its button and put the settings button in its place. The translated label is the only way to identify it. */}
+      <style>{`button[aria-label=${JSON.stringify(exportLabel)}] { visibility: hidden; }`}</style>
       {doc && settings && (
         <ThemeProvider theme={getThemeByName(theme)}>
           <Preview
@@ -116,6 +121,15 @@ function App() {
             onDirectionChange={setDirection}
             viewMode="preview"
           />
+          <Tooltip title={settings.settingsLabel}>
+            <IconButton
+              size="small"
+              sx={{ position: 'fixed', top: 8, right: 8 }}
+              onClick={() => void request({ method: 'openSettings' })}
+            >
+              <Settings />
+            </IconButton>
+          </Tooltip>
         </ThemeProvider>
       )}
     </div>
