@@ -68,6 +68,8 @@ export class ReadingWindow implements vscode.Disposable {
     private readonly show: (document: vscode.TextDocument, link?: vscode.TextEditor) => void,
     /** Editors whose cursor is moved by us, so the preview must not follow it. */
     private readonly parked: WeakSet<vscode.TextEditor>,
+    /** Runs the closing of tabs, during which the preview must not follow the active editor. */
+    private readonly whileClosing: (close: () => Thenable<unknown>) => Promise<void>,
   ) {
     this.disposables.push(
       vscode.window.tabGroups.onDidChangeTabs(({ opened }) => {
@@ -155,7 +157,7 @@ export class ReadingWindow implements vscode.Disposable {
       // Close the tabs last. Bringing the preview to the front afterwards could cover a file that the next link has just opened.
       this.panel.reveal(this.panel.viewColumn);
       const tabs = misplaced();
-      if (tabs.length > 0) await vscode.window.tabGroups.close(tabs, true);
+      if (tabs.length > 0) await this.whileClosing(() => vscode.window.tabGroups.close(tabs, true));
     } catch (error) {
       console.error('Bokuchi: could not move the file to the reading window', error);
     } finally {

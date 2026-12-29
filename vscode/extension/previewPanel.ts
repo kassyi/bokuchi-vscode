@@ -42,6 +42,8 @@ export class PreviewPanel {
   private early: { uri: string; target: RevealTarget; at: number } | undefined;
   /** Editors whose cursor the extension moved itself. */
   readonly parked = new WeakSet<vscode.TextEditor>();
+  /** Until then, another file becomes active only because the extension closed a tab. */
+  private ignoreActiveUntil = 0;
   onDidChangeUri: ((uri: vscode.Uri) => void) | undefined;
   /** Used by the editor tests. */
   lastRevealed: { uri: string; line: number; loadedImages: number } | undefined;
@@ -119,7 +121,19 @@ export class PreviewPanel {
     }
   }
 
+  /** Runs `close`. The editor behind the closed tab, or in another group, becomes active; the preview must not switch to it. */
+  async whileClosing(close: () => Thenable<unknown>): Promise<void> {
+    this.ignoreActiveUntil = Infinity;
+    try {
+      await close();
+    } finally {
+      // The event arrives shortly after the tab has closed.
+      this.ignoreActiveUntil = Date.now() + 300;
+    }
+  }
+
   private follow(editor: vscode.TextEditor): void {
+    if (Date.now() < this.ignoreActiveUntil) return;
     if (!isMarkdown(editor.document)) return;
     // Do not compare URIs: a file that was closed and opened again has a new document, and the old one gets no more edits.
     if (editor.document === this.document) return;

@@ -127,6 +127,11 @@ exports.run = async () => {
     await claudeIn(a, 11, 1);
     await sleep(600);
   }, () => shows(groups()[0], a) && revealed(a, 11));
+  await check('a file open in the main window does not take over the preview', async () => {
+    // Closing the tab of the link makes that file the active editor.
+    await claudeIn(b, 11, chats[0].viewColumn);
+    await sleep(1000);
+  }, () => shows(groups()[0], a) && revealed(b, 11));
   await check('nothing moves after the reading window is closed', async () => {
     await vscode.window.tabGroups.close(groups().at(-1).tabs);
     if (!(await until(() => !api.state()))) throw new Error('the preview is still open');
