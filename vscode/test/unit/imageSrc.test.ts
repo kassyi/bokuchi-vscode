@@ -39,6 +39,15 @@ it('rewrites every quoting style and leaves the other attributes alone', () => {
   );
 });
 
+it('turns light and dark pictures into one image per scheme', () => {
+  const source = '<source media="(prefers-color-scheme: dark)" srcset="d.png?v=1 2x">';
+  expect(rewriteImageSources(`<picture>\n  ${source}\n  <img alt="x" src="l.png">\n</picture>`)).toBe(
+    '<img data-bk-scheme="light" alt="x" src="l.png"><img data-bk-scheme="dark" alt="x" src="d.png">',
+  );
+  expect(rewriteImageSources('<picture><source type="image/webp" srcset="a.webp"><img src="a.png"></picture>')).toBe('<img src="a.png">');
+  expect(rewriteImageSources('<picture></picture>')).toBe('<picture></picture>');
+});
+
 it('separates rooted paths from relative ones', () => {
   expect(parseImagePath('/p:/docs/a.png')).toEqual({ path: '/p:/docs/a.png', rooted: false });
   expect(parseImagePath('/p:/docs/~rooted~/C:/x/a.png')).toEqual({ path: '/C:/x/a.png', rooted: true });

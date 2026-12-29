@@ -18,13 +18,15 @@ fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify(manifest, null
 for (const file of ['README.md', 'package.nls.json', 'package.nls.ja.json', 'l10n']) {
   fs.cpSync(path.join(here, file), path.join(stage, file), { recursive: true });
 }
+// The extension page needs absolute image URLs. vsce would miss both the vscode/ folder and srcset.
+const readme = path.join(stage, 'README.md');
+const images = `${manifest.repository.url}/raw/main/vscode/docs/images/`;
+fs.writeFileSync(readme, fs.readFileSync(readme, 'utf8').replaceAll('"docs/images/', `"${images}`));
 fs.copyFileSync(path.join(here, '../LICENSE'), path.join(stage, 'LICENSE'));
 
 if (!process.argv.includes('--stage-only')) {
   const output = path.resolve(stage, '../bokuchi-vscode.vsix');
   const vsce = path.join(here, 'node_modules/@vscode/vsce/vsce');
-  // The README is not at the root of the repository, so vsce cannot work out its relative links.
-  const repository = `${manifest.repository.url}/raw/main/vscode`;
-  const args = [vsce, 'package', '--no-dependencies', '--baseImagesUrl', repository, '--out', output];
+  const args = [vsce, 'package', '--no-dependencies', '--out', output];
   execFileSync(process.execPath, args, { cwd: stage, stdio: 'inherit' });
 }

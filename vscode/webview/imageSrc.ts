@@ -27,9 +27,36 @@ export function localImageSrc(src: string): string | undefined {
   return encoded.startsWith('/') ? ROOTED + encoded : encoded;
 }
 
+const SRC = /(\ssrc\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/i;
+
+/**
+ * Replaces `<picture>` with plain images, because upstream resolves only `<img src>`.
+ * Light and dark variants become two images, and overrides.css shows the one for the theme of the preview.
+ */
+function flattenPictures(html: string): string {
+  return html.replace(/<picture\b[^>]*>(.*?)<\/picture>/gis, (whole, inner: string) => {
+    const img = /<img\b[^>]*>/i.exec(inner)?.[0];
+    if (!img) return whole;
+    const variants = new Map<string, string>();
+    for (const [source] of inner.matchAll(/<source\b[^>]*>/gi)) {
+      const scheme = /prefers-color-scheme:\s*(dark|light)/i.exec(source)?.[1].toLowerCase();
+      const url = /\ssrcset\s*=\s*["']?\s*([^\s"',>]+)/i.exec(source)?.[1];
+      if (scheme && url && !variants.has(scheme)) variants.set(scheme, url);
+    }
+    if (variants.size === 0) return img;
+    return ['light', 'dark']
+      .map((scheme) => {
+        const url = variants.get(scheme);
+        const image = url ? img.replace(SRC, (_, head: string) => `${head}"${url}"`) : img;
+        return image.replace(/^<img/i, `<img data-bk-scheme="${scheme}"`);
+      })
+      .join('');
+  });
+}
+
 /** Applies localImageSrc to the output of marked. `<img` in text and code is already escaped there. */
 export function rewriteImageSources(html: string): string {
-  return html.replace(/(<img\b[^>]*?\ssrc\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/gi, (whole, head: string, value: string) => {
+  return flattenPictures(html).replace(/(<img\b[^>]*?\ssrc\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/gi, (whole, head: string, value: string) => {
     const src = localImageSrc(value.replace(/^(["'])(.*)\1$/s, '$2'));
     return src === undefined ? whole : `${head}"${src}"`;
   });

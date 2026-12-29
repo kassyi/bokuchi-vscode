@@ -103,7 +103,7 @@ function App() {
   );
 
   return (
-    <div ref={rootRef} style={{ height: '100vh' }}>
+    <div ref={rootRef} data-scheme={isDarkTheme(theme) ? 'dark' : 'light'} style={{ height: '100vh' }}>
       {/* Export is not implemented, so hide its button and put the settings button in its place. The translated label is the only way to identify it. */}
       <style>{`button[aria-label=${JSON.stringify(exportLabel)}] { visibility: hidden; }`}</style>
       {doc && settings && (
