@@ -16,6 +16,7 @@ it.each([
   '```\n$$\n```\n$$\na\n$$\n\n    $x$\n',
   '- $$\n  a\n  $$\n> $$\n> b\n> $$',
   'no math',
+  'KaTeXmathPLACEHOLDER0END\n\n$$\na\n$$',
 ])('replaces math like upstream: %j', async (text) => {
   expect(collapseMath(text).lines.join('\n')).toBe((await processKatex(text)).markdown);
 });

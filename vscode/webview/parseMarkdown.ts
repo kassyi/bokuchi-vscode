@@ -2,7 +2,7 @@
  * Wraps the upstream parseMarkdownToHtml and adds line numbers of the original Markdown.
  * The build swaps it in for src/utils/parseMarkdown.ts (vite.config.mts).
  */
-import { Marked, type MarkedOptions, type Token, type Tokens } from 'marked';
+import { Marked, Tokenizer, type MarkedOptions, type Token, type Tokens } from 'marked';
 import { parseMarkdownToHtml as original, type ParseMarkdownOptions } from '../../src/utils/parseMarkdown';
 import { fixCjkEmphasis } from '../../src/utils/cjkEmphasis';
 import { githubAlertsExtension } from '../../src/utils/githubAlerts';
@@ -37,19 +37,18 @@ interface Expected {
 const countNewlines = (text: string) => text.split('\n').length - 1;
 const leadingBlankLines = (raw: string) => countNewlines(/^\s*/.exec(raw)![0]);
 
-/** A link definition, possibly in a quote or at the start of a list item. */
-const DEFINITION = /^(?:[\s>]|[-*+]\s|\d+[.)]\s)*\[[^\]]+\]:/;
-
 /**
- * marked returns no token for a link definition whose label is already defined, so the computed line falls behind.
- * Returns the line of `firstText` after such definitions, or `line` when there are none.
+ * marked returns no token for a link definition whose label is already defined, and its lines would be missing.
+ * Makes every label unique. Links are not resolved then, but only the blocks are used here.
  */
-function skipDuplicateDefinitions(lines: string[], line: number, firstText: string): number {
-  const isDefinition = DEFINITION.test(firstText);
-  const reached = (i: number) => lines[i].includes(firstText) && (isDefinition || !DEFINITION.test(lines[i]));
-  if (!firstText || !DEFINITION.test(lines[line] ?? '') || reached(line)) return line;
-  for (let i = line + 1; i < lines.length; i++) if (reached(i)) return i;
-  return line;
+class DefinitionTokenizer extends Tokenizer {
+  private count = 0;
+
+  override def(src: string): Tokens.Def | undefined {
+    const token = super.def(src);
+    if (token) token.tag += `\n${this.count++}`;
+    return token;
+  }
 }
 
 /**
@@ -60,10 +59,8 @@ function listBlocks(tokens: Token[], start: number, loose: boolean, lines: strin
   let line = start;
   let previous = '';
   for (const token of tokens) {
-    const computed = line + leadingBlankLines(token.raw);
+    const first = line + leadingBlankLines(token.raw);
     const firstText = token.raw.trim().split('\n', 1)[0];
-    const first = skipDuplicateDefinitions(lines, computed, firstText);
-    line += first - computed;
     // Do not attach a wrong number: the computed line must contain the text.
     const checked = lines[first]?.includes(firstText) ? first : -1;
     if (TAGGED.has(token.type)) {
@@ -97,7 +94,7 @@ function listBlocks(tokens: Token[], start: number, loose: boolean, lines: strin
 }
 
 function expectedBlocks(markdown: string): Expected[] {
-  const options: MarkedOptions = { gfm: true, breaks: true };
+  const options: MarkedOptions = { gfm: true, breaks: true, tokenizer: new DefinitionTokenizer() };
   const text = fixCjkEmphasis(markdown);
   const alerts = githubAlertsExtension();
   let tokens: Token[] = new Marked(alerts).lexer(text, options);

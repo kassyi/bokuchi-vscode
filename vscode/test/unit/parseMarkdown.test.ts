@@ -64,6 +64,7 @@ it.each([
   ['in a list and a quote', '- item\n\n  $$\n  a\n  $$\n\n> $$\n> b\n> $$\n\nend', 'UL1 LI1 P1 P3 BLOCKQUOTE7 P7 P11'],
   ['next to code that contains $$', '```\n$$\n```\n\n$$\na\n$$\n\nx\n\n$$\nb\n$$', 'DIV1 P5 P9 P11'],
   ['inline over two lines', '$a\nb$ c\n\n$$\nd\n$$\n\nend', 'P1 P4 P8'],
+  ['after text that looks like a placeholder', '`KaTeXmathPLACEHOLDER0END`\n\nx\n\n$$\na\nb\n$$\n\nend', 'P1 P3 P5 P10'],
   ['two on a line', '$$\na\n$$ and $$\nb\n$$\n\nend', 'P1 P7'],
 ])('maps math to its first line: %s', async (_, source, expected) => expect(await blocks(source)).toBe(expected));
 
@@ -77,6 +78,8 @@ it.each([
   ['followed by another definition', 'intro\n\n[a]: x\n[a]: y\n[b]: z\nalpha\n\nomega', 'P1 P6 P8'],
   ['whose text occurs in the definition', '[a]: x\n[a]: x\nx\n\nend', 'P3 P5'],
   ['over several lines', '[a]: x\n\n[a]:\n  y\n  "t"\n\nalpha', 'P7'],
+  ['whose title on the next line is the text that follows', 'intro\n\n[a]: x\n\n[a]: x\n"alpha"\n\nalpha\n\nend', 'P1 P8 P10'],
+  ['with such a title in a quote', '> [a]: x\n>\n> [a]: x\n> "alpha"\n>\n> alpha\n\nend', 'BLOCKQUOTE1 P6 P8'],
   ['in a list', '- item\n\n  [a]: x\n\n  [a]: x\n\n  after\n\nend', 'UL1 LI1 P1 P7 P9'],
   ['at the start of a list item', '[a]: x\n\n- [a]: x\n\n  # after\n\nend', 'UL3 LI3 H15 P7'],
   ['in a quote', '> [a]: x\n> [a]: x\n>\n> q\n\nend', 'BLOCKQUOTE1 P4 P6'],
