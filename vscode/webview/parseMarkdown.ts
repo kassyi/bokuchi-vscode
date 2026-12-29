@@ -8,6 +8,7 @@ import { fixCjkEmphasis } from '../../src/utils/cjkEmphasis';
 import { githubAlertsExtension } from '../../src/utils/githubAlerts';
 import { rewriteImageSources } from './imageSrc';
 import { mapLines } from './lineMap';
+import { collapseMath, hasMathPlaceholder } from './mathLines';
 import { currentRun } from './run';
 
 export type { ParseMarkdownOptions };
@@ -36,6 +37,21 @@ interface Expected {
 const countNewlines = (text: string) => text.split('\n').length - 1;
 const leadingBlankLines = (raw: string) => countNewlines(/^\s*/.exec(raw)![0]);
 
+/** A link definition, possibly in a quote or at the start of a list item. */
+const DEFINITION = /^(?:[\s>]|[-*+]\s|\d+[.)]\s)*\[[^\]]+\]:/;
+
+/**
+ * marked returns no token for a link definition whose label is already defined, so the computed line falls behind.
+ * Returns the line of `firstText` after such definitions, or `line` when there are none.
+ */
+function skipDuplicateDefinitions(lines: string[], line: number, firstText: string): number {
+  const isDefinition = DEFINITION.test(firstText);
+  const reached = (i: number) => lines[i].includes(firstText) && (isDefinition || !DEFINITION.test(lines[i]));
+  if (!firstText || !DEFINITION.test(lines[line] ?? '') || reached(line)) return line;
+  for (let i = line + 1; i < lines.length; i++) if (reached(i)) return i;
+  return line;
+}
+
 /**
  * Lists blocks and their first lines in the order in which marked calls the renderer.
  * `loose` is true where text tokens render as paragraphs: at the top level and in lists with blank lines.
@@ -44,8 +60,10 @@ function listBlocks(tokens: Token[], start: number, loose: boolean, lines: strin
   let line = start;
   let previous = '';
   for (const token of tokens) {
-    const first = line + leadingBlankLines(token.raw);
+    const computed = line + leadingBlankLines(token.raw);
     const firstText = token.raw.trim().split('\n', 1)[0];
+    const first = skipDuplicateDefinitions(lines, computed, firstText);
+    line += first - computed;
     // Do not attach a wrong number: the computed line must contain the text.
     const checked = lines[first]?.includes(firstText) ? first : -1;
     if (TAGGED.has(token.type)) {
@@ -92,7 +110,13 @@ function expectedBlocks(markdown: string): Expected[] {
 
 export async function parseMarkdownToHtml(markdown: string, options: ParseMarkdownOptions): Promise<string> {
   const run = currentRun();
-  const lineOf = mapLines(markdown.split('\n'), run.source.split(/\r?\n/));
+  // Undo the steps before this one in reverse. Math is counted exactly, the rest comes from a diff.
+  const { lines, starts } = hasMathPlaceholder(markdown)
+    ? collapseMath(run.expanded)
+    : { lines: run.expanded.split('\n'), starts: undefined };
+  const toExpanded = mapLines(markdown.split('\n'), lines);
+  const toSource = mapLines(run.expanded.split('\n'), run.source.split(/\r?\n/));
+  const lineOf = toExpanded.map((line) => toSource[starts ? starts[line] : line]);
   const queue = expectedBlocks(markdown);
   let position = 0;
   let synced = true;
@@ -122,7 +146,7 @@ export async function parseMarkdownToHtml(markdown: string, options: ParseMarkdo
       const attribute = `data-src-line="${lineOf[line]}"`;
       if (type !== 'code') return html.replace(/^<([a-z][a-z0-9]*)/, `<$1 ${attribute}`);
       // Later steps look for `<pre><code` with a regular expression, so do not add attributes to <pre>.
-      const fenced = /^\s*(```|~~~)/.test(token.raw) ? 1 : 0;
+      const fenced = (token as Tokens.Code).codeBlockStyle === 'indented' ? 0 : 1;
       return `<div class="bk-code" ${attribute} data-src-code="${lineOf[line] + fenced}">${html}</div>\n`;
     };
   }

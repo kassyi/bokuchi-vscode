@@ -106,6 +106,7 @@ flowchart LR
 ```
 
 - The map is anchored on lines that occur exactly once on both sides. Lines changed only in part are matched by their common prefix and suffix.
+- Math is not left to the diff. `mathLines.ts` repeats the replacement and counts the lines that each expression took.
 - The wrapper reproduces the order in which marked renders blocks and compares them one by one. After a mismatch, it adds no more line numbers.
 - Some lines have no number: `:::shake`, raw HTML and the first line of a GitHub Alert. Revealing one goes to the block before it.
 - In code blocks and tables, only the matching line is highlighted.
@@ -189,6 +190,7 @@ vscode/
     upstream.ts           all imports from src/
     parseMarkdown.ts      wrapper that adds line numbers
     lineMap.ts            line map
+    mathLines.ts          lines that math took up
     imageSrc.ts           local image paths
     reveal.ts             scrolling and highlighting
     variables.ts          variable expansion
