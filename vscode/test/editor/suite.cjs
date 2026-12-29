@@ -248,24 +248,40 @@ exports.run = async () => {
     await press(a);
   }, () => leftOf(a, 3)() && api.state()?.uri === a.toString());
 
-  /** Number of groups in the focused window. */
-  const inWindow = async () => {
-    const count = (g) => (g.groups ? g.groups.reduce((n, c) => n + count(c), 0) : 1);
-    return count(await vscode.commands.executeCommand('vscode.getEditorLayout'));
-  };
-  await check('the preview moves to the floating window of the text editor', async () => {
-    await reset();
-    await open(a, 11);
-    await press(a);
-    await open(b, 21);
-    await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
-    await until(() => groups().length === 3);
-    await sleep(500);
-    if ((await inWindow()) !== 1) throw new Error('the text editor did not move to a new window');
-    await press(b);
-    await until(() => isPreview(groups().at(-2)?.activeTab));
-    if ((await inWindow()) !== 2) throw new Error('the preview is in another window');
-  }, () => leftOf(b, groups().length)() && api.state()?.uri === b.toString() && api.state()?.revealed?.line === 20);
+  // Connecting makes every window report the focus, so this check comes last and sets the focus itself.
+  let windows = [];
+  const placed = () => windows.some((w) => w.length === 2 && w[0] === 'locked Bokuchi: b.md' && w[1] === 'b.md');
+  await check('the preview moves to the floating window of the text editor while no window has the focus', async () => {
+    const browser = await require('playwright-core').chromium.connectOverCDP(`http://127.0.0.1:${process.env.BOKUCHI_PORT}`);
+    const pages = () => browser.contexts().flatMap((c) => c.pages());
+    const focus = (target) => Promise.all(pages().map((p) => p.evaluate((on) => { document.hasFocus = () => on; }, p === target)));
+    /** Reads the groups of each window from the page, because the API does not tell the window of a group. */
+    const read = async () => {
+      windows = await Promise.all(pages().map((p) => p.evaluate(() => [...document.querySelectorAll('.editor-group-container')].map((g) =>
+        `${g.classList.contains('locked') ? 'locked ' : ''}${[...g.querySelectorAll('.tab .label-name')].map((t) => t.textContent)}`))));
+    };
+    try {
+      await focus(pages()[0]);
+      await reset();
+      await open(a, 11);
+      await press(a);
+      await open(b, 21);
+      await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+      await until(() => groups().length === 3);
+      await sleep(500);
+      await read();
+      const floating = pages()[windows.findIndex((w) => w.length === 1 && w[0] === 'b.md')];
+      if (!floating) throw new Error('the text editor did not move to a new window');
+      await focus(undefined);
+      await floating.locator('.editor-actions a.action-label[aria-label*="Bokuchi"]').first().click();
+      for (let i = 0; i < 50 && !(placed() && groups().flatMap((g) => g.tabs).filter(isPreview).length === 1); i++) {
+        await sleep(100);
+        await read();
+      }
+    } finally {
+      await browser.close();
+    }
+  }, () => placed() && groups().flatMap((g) => g.tabs).filter(isPreview).length === 1 && api.state()?.uri === b.toString() && api.state()?.revealed?.line === 20);
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 
   results.push({ name: 'only one preview is open', ok: previews === 1, ms: 0, state: previews });
