@@ -87,7 +87,10 @@ async function showSource(): Promise<void> {
   if (!current) return;
   const uri = current.uri.toString();
   const visible = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === uri);
-  await vscode.window.showTextDocument(current.uri, { viewColumn: visible?.viewColumn ?? current.panel.viewColumn });
+  const group = vscode.window.tabGroups.all.find((g) => g.tabs.some((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === uri));
+  // An explicit column ignores the lock, so a closed file would cover the preview.
+  const fallback = locked ? vscode.ViewColumn.Beside : current.panel.viewColumn;
+  await vscode.window.showTextDocument(current.uri, { viewColumn: visible?.viewColumn ?? group?.viewColumn ?? fallback });
 }
 
 const GROUP_NAMES = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
@@ -95,10 +98,14 @@ const GROUP_NAMES = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Se
 async function openSettings(extensionId: string, fromPreview: boolean): Promise<void> {
   // Antigravity ignores the group lock here, so focus the group next to the preview to keep the preview visible.
   const column = current?.panel.viewColumn;
-  if (fromPreview && column !== undefined && vscode.window.tabGroups.all.some((g) => g.viewColumn === column + 1)) {
-    await vscode.commands.executeCommand(`workbench.action.focus${GROUP_NAMES[column]}EditorGroup`);
-  }
+  const beside = fromPreview && column !== undefined && vscode.window.tabGroups.all.some((g) => g.viewColumn === column + 1);
+  if (beside) await vscode.commands.executeCommand(`workbench.action.focus${GROUP_NAMES[column]}EditorGroup`);
   await vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${extensionId}`);
+  // The preview sometimes takes the focus back in between, and the settings open on top of it.
+  const { viewColumn, activeTab } = vscode.window.tabGroups.activeTabGroup;
+  if (beside && viewColumn === column && !(activeTab?.input instanceof vscode.TabInputWebview)) {
+    await vscode.commands.executeCommand('workbench.action.moveEditorToNextGroup');
+  }
 }
 
 /** The last group stays when its tabs close, and so does our lock. A locked empty group would never be used. */

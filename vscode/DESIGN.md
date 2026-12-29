@@ -193,6 +193,7 @@ vscode/
     mathLines.ts          lines that math took up
     imageSrc.ts           local image paths
     reveal.ts             scrolling and highlighting
+    vsCodeTheme.ts        light or dark theme of the editor
     variables.ts          variable expansion
     shims/                stand-ins for @tauri-apps/*
   shared/                 postMessage types, CSP

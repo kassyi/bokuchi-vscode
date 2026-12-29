@@ -193,6 +193,7 @@ vscode/
     mathLines.ts          数式が占めていた行数
     imageSrc.ts           ローカル画像のパス
     reveal.ts             スクロールとハイライト
+    vsCodeTheme.ts        エディタのテーマの明暗
     variables.ts          変数展開
     shims/                @tauri-apps/* の代替
   shared/                 postMessage の型、CSP

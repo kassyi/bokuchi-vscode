@@ -180,6 +180,33 @@ exports.run = async () => {
     if (!(await until(() => groups().length === 1 && isPreview(groups()[0].activeTab)))) throw new Error('the preview did not open in the same place');
     await vscode.commands.executeCommand('bokuchi.showSource');
   }, () => groups().length === 1 && groups()[0].tabs.length === 2 && shows(groups()[0], a));
+  /** Opens the preview of a.md with another file in front of a.md, and goes to the preview. */
+  const behind = async () => {
+    await reset();
+    fs.writeFileSync(file('notes.txt').fsPath, 'notes');
+    await open(a, 11);
+    await press(a);
+    await until(leftOf(a, 2));
+    // Otherwise the next file replaces the tab.
+    await vscode.commands.executeCommand('workbench.action.keepEditor');
+    await open(file('notes.txt'), 1);
+    await until(leftOf(file('notes.txt'), 2));
+  };
+  const source = async () => {
+    await vscode.commands.executeCommand('workbench.action.focusLeftGroup');
+    await until(() => isPreview(groups().find((g) => g.isActive)?.activeTab));
+    await vscode.commands.executeCommand('bokuchi.showSource');
+  };
+  const besidePreview = () => leftOf(a, 2)() && groups()[0].tabs.length === 1 && groups()[1].tabs.filter((t) => t.input?.uri?.path.endsWith('/a.md')).length === 1;
+  await check('the source button goes to a tab behind another one', async () => {
+    await behind();
+    await source();
+  }, besidePreview);
+  await check('the source button opens a closed file beside the preview', async () => {
+    await behind();
+    await vscode.window.tabGroups.close(groups()[1].tabs.find((t) => t.input?.uri?.path.endsWith('/a.md')));
+    await source();
+  }, besidePreview);
   await check('a preview on the right moves to the left', async () => {
     await reset();
     await open(a, 11);
