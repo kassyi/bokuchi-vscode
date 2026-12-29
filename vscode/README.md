@@ -4,9 +4,25 @@ An unofficial extension that shows the [Bokuchi](https://github.com/Bokuchi-Edit
 
 ![Preview highlighting a table row](https://raw.githubusercontent.com/kassyi/bokuchi-vscode/main/vscode/docs/images/reveal-table-row.png)
 
+## Installation
+
+The extension is not on the Marketplace, so build it from source. You need Git and Node.js 22.18 or later.
+
+```sh
+git clone https://github.com/kassyi/bokuchi-vscode
+cd bokuchi-vscode
+npm ci
+npm --prefix vscode ci
+npm --prefix vscode run build
+npm --prefix vscode run package
+code --install-extension dist/bokuchi-vscode.vsix
+```
+
+For Antigravity, use `antigravity-ide` instead of `code` in the last line. Then reload the window.
+
 ## Usage
 
-1. Open a Markdown file and press the book icon at the top right. Bokuchi opens to the left of the text editor, in the same window. Hold Alt while clicking to open it in the same place.
+1. Open a Markdown file and press the book icon at the top right. Bokuchi opens to the left of the text editor, in the same window. Hold Alt while clicking to open it in the same place, and press the book icon again to go back to the text editor.
 2. Leave it open, and it follows the Markdown file shown in the text editor.
 3. Click a link such as `a.md:50`, and Bokuchi also jumps to line 50 and highlights it.
 

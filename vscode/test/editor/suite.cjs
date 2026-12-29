@@ -141,6 +141,13 @@ exports.run = async () => {
     await open(b, 11);
     await until(() => shows(groups().find((g) => g.isActive), b));
   }, () => groups().length === 1 && shows(groups()[0], b));
+  await check('a preview in the same place goes back to the text editor', async () => {
+    await reset();
+    await open(a, 11);
+    await vscode.commands.executeCommand('bokuchi.open', a);
+    if (!(await until(() => groups().length === 1 && isPreview(groups()[0].activeTab)))) throw new Error('the preview did not open in the same place');
+    await vscode.commands.executeCommand('bokuchi.showSource');
+  }, () => groups().length === 1 && groups()[0].tabs.length === 2 && shows(groups()[0], a));
   await check('a preview on the right moves to the left', async () => {
     await reset();
     await open(a, 11);
