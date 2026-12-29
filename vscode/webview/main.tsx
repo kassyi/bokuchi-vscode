@@ -60,6 +60,7 @@ function App() {
           shown = { uri: message.uri, content: message.content };
           setDoc({ uri: message.uri, path: message.path, content: message.content });
           if (message.reveal) revealer.request(message.content, message.reveal);
+          else revealer.update(message.content);
           return;
         case 'reveal':
           if (message.uri === shown.uri) revealer.request(shown.content, message.reveal);

@@ -90,7 +90,7 @@ export class PreviewPanel {
 
   /** Switches the document. For the same document, only applies `reveal`. */
   show(document: vscode.TextDocument, reveal?: RevealTarget): void {
-    if (document.uri.toString() !== this.document.uri.toString() || document !== this.document) {
+    if (document !== this.document) {
       this.document = document;
       this.updateTitle();
       this.sendDocument(reveal);
@@ -101,7 +101,8 @@ export class PreviewPanel {
 
   private follow(editor: vscode.TextEditor): void {
     if (!isMarkdown(editor.document)) return;
-    if (editor.document.uri.toString() === this.document.uri.toString()) return;
+    // Do not compare URIs: a file that was closed and opened again has a new document, and the old one gets no more edits.
+    if (editor.document === this.document) return;
     // A requested line arrives later as a selection event. Start from the current cursor position.
     this.show(editor.document, targetOf(editor.selection, false));
   }

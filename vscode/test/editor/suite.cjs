@@ -131,6 +131,30 @@ exports.run = async () => {
       await sleep(300);
     }
   }, () => api.state()?.uri === images.toString() && api.state()?.revealed?.loadedImages === 3);
+  const reopened = file('reopened.md');
+  const revealed = (uri, line) => api.state()?.uri === uri.toString() && api.state()?.revealed?.uri === uri.toString() && api.state()?.revealed?.line === line - 1;
+  await check('a file that was closed and opened again is followed', async () => {
+    await reset();
+    fs.writeFileSync(reopened.fsPath, 'one\n');
+    await open(reopened, 1);
+    await press(reopened);
+    if (!(await until(leftOf(reopened, 2)))) throw new Error('the preview did not open');
+    await vscode.window.tabGroups.close(groups()[1].activeTab);
+    const loaded = () => vscode.workspace.textDocuments.find((d) => d.uri.toString() === reopened.toString());
+    // VS Code unloads the document. Antigravity keeps it, so there it only has to pick up the new content.
+    await until(() => !loaded());
+    // Each line exists only in the content of its step, so an outdated preview cannot reveal it.
+    fs.writeFileSync(reopened.fsPath, 'one\n\ntwo\n');
+    await until(() => !loaded() || loaded().getText().includes('two'));
+    await open(reopened, 3);
+    if (!(await until(() => revealed(reopened, 3)))) throw new Error('the new content is not shown');
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(reopened, new vscode.Position(3, 0), '\nthree\n');
+    await vscode.workspace.applyEdit(edit);
+    await open(reopened, 5);
+    await until(() => revealed(reopened, 5));
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+  }, () => revealed(reopened, 5));
   await check('closing the preview removes its group', async () => {
     await reset();
     await open(a, 11);

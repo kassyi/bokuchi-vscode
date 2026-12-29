@@ -150,6 +150,51 @@ try {
     { timeout: 15_000 },
   );
 
+  const failures: string[] = [];
+
+  // An empty line in a code block has no text, but the highlight still belongs between its neighbors.
+  const blank = next.split('\n').findIndex((l) => l.startsWith('const b')) + 1;
+  await send({ type: 'reveal', uri: 'file:///b.md', reveal: { start: blank, end: blank, highlight: true } });
+  const around = await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const m = document.querySelector('.bk-reveal')!.getBoundingClientRect();
+    const code = document.querySelector('[data-src-code] pre code')!.getBoundingClientRect();
+    return { height: m.height, middle: (m.top + m.bottom) / 2, top: code.top, bottom: code.bottom };
+  });
+  // The block has four lines and the empty one is the third.
+  const share = (around.middle - around.top) / (around.bottom - around.top);
+  if (!(around.height > 0 && share > 0.5 && share < 0.75)) failures.push(`empty code line: ${JSON.stringify(around)}`);
+
+  // An edit right after a reveal replaces the blocks. The scroll position must stay.
+  const settled = (content: string) =>
+    page.evaluate(async (n) => {
+      const run = () => document.querySelector<HTMLElement>('[data-src-run]')?.dataset.srcRun;
+      const before = run();
+      window.postMessage({ type: 'document', uri: 'file:///b.md', path: '/b.md', content: n }, '*');
+      const scroller = document.querySelector('.markdown-preview')!.parentElement!;
+      const from = scroller.scrollTop;
+      while (run() === before) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 200));
+      return { from, to: scroller.scrollTop, markers: document.querySelectorAll('.bk-reveal').length };
+    }, content);
+  const kept = await settled(`${next}\n\nadded`);
+  if (kept.from < 100 || Math.abs(kept.to - kept.from) > 5 || kept.markers > 0) failures.push(`edit after a reveal: ${JSON.stringify(kept)}`);
+
+  // An edit that arrives before a reveal is on screen must not drop the reveal.
+  const jumped = await page.evaluate(
+    async ([first, second, line]) => {
+      const message = { type: 'document', uri: 'file:///c.md', path: '/c.md' };
+      window.postMessage({ ...message, content: first, reveal: { start: line, end: line, highlight: true } }, '*');
+      window.postMessage({ ...message, content: second }, '*');
+      const done = () => (window as any).posted.some((m: any) => m.type === 'revealed' && m.uri === 'file:///c.md' && m.line === line);
+      for (const until = Date.now() + 8000; Date.now() < until && !done(); ) await new Promise((r) => setTimeout(r, 50));
+      return done();
+    },
+    [next, `${next}\n\nadded`, end] as const,
+  );
+  if (!jumped) failures.push('edit before a reveal: the reveal was dropped');
+  assert.deepEqual(failures, [], 'reveals survive edits');
+
   assert.deepEqual(problems, [], 'no CSP violations or exceptions');
   console.log(`Contract tests passed (${targets.length} lines revealed)`);
 } finally {
