@@ -177,7 +177,10 @@ try {
       window.postMessage({ type: 'document', uri: 'file:///b.md', path: '/b.md', content: n }, '*');
       const scroller = document.querySelector('.markdown-preview')!.parentElement!;
       const from = scroller.scrollTop;
-      while (run() === before) await new Promise((r) => setTimeout(r, 20));
+      for (const until = Date.now() + 15_000; run() === before; ) {
+        if (Date.now() > until) throw new Error('the edit was not rendered');
+        await new Promise((r) => setTimeout(r, 20));
+      }
       await new Promise((r) => setTimeout(r, 200));
       return { from, to: scroller.scrollTop, markers: document.querySelectorAll('.bk-reveal').length };
     }, content);
@@ -190,13 +193,39 @@ try {
       const message = { type: 'document', uri: 'file:///c.md', path: '/c.md' };
       window.postMessage({ ...message, content: first, reveal: { start: line, end: line, highlight: true } }, '*');
       window.postMessage({ ...message, content: second }, '*');
-      const done = () => (window as any).posted.some((m: any) => m.type === 'revealed' && m.uri === 'file:///c.md' && m.line === line);
+      // The highlight has to be there together with the second content. A reveal of the first content does not count.
+      const done = () =>
+        document.querySelector('.markdown-preview')!.textContent!.includes('added') &&
+        document.querySelectorAll('.bk-reveal').length === 1 &&
+        (window as any).posted.some((m: any) => m.type === 'revealed' && m.uri === 'file:///c.md' && m.line === line);
       for (const until = Date.now() + 8000; Date.now() < until && !done(); ) await new Promise((r) => setTimeout(r, 50));
       return done();
     },
     [next, `${next}\n\nadded`, end] as const,
   );
   if (!jumped) failures.push('edit before a reveal: the reveal was dropped');
+
+  // The empty line before the closing fence has nothing after it to select.
+  const code = '```\none\ntwo\n\n```';
+  await send({ type: 'document', uri: 'file:///d.md', path: '/d.md', content: code, reveal: { start: 3, end: 3, highlight: true } });
+  await page.waitForFunction(() => (window as any).posted.some((m: any) => m.type === 'revealed' && m.uri === 'file:///d.md'), null, { timeout: 15_000 });
+  const last = await page.evaluate(() => {
+    const m = document.querySelector('.bk-reveal')!.getBoundingClientRect();
+    const text = document.createTreeWalker(document.querySelector('[data-src-code] pre code')!, NodeFilter.SHOW_TEXT);
+    let two = 0;
+    let line = 0;
+    for (let node = text.nextNode(); node; node = text.nextNode()) {
+      const at = node.textContent!.indexOf('two');
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 3);
+      two = range.getBoundingClientRect().bottom;
+      line = range.getBoundingClientRect().height;
+    }
+    return { top: m.top, height: m.height, two, line };
+  });
+  if (last.two === 0 || last.top < last.two - 2 || last.height > last.line * 1.5) failures.push(`last empty code line: ${JSON.stringify(last)}`);
   assert.deepEqual(failures, [], 'reveals survive edits');
 
   assert.deepEqual(problems, [], 'no CSP violations or exceptions');

@@ -21,9 +21,15 @@ function locate(block: HTMLElement, target: RevealTarget): { top: number; bottom
   if (block.dataset.srcCode !== undefined) {
     const code = block.querySelector('pre code');
     const first = Number(block.dataset.srcCode);
-    const range = code && lineRange(code, target.start - first, target.end - first);
-    const rect = range?.getBoundingClientRect();
-    return rect && rect.height > 0 ? rect : whole;
+    const rectOf = (from: number, to: number) => {
+      const rect = code ? lineRange(code, from, to)?.getBoundingClientRect() : undefined;
+      return rect && rect.height > 0 ? rect : undefined;
+    };
+    const rect = rectOf(target.start - first, target.end - first);
+    if (rect) return rect;
+    // An empty last line is not drawn, so use the space below the line before it.
+    const before = rectOf(target.start - first - 1, target.start - first - 1);
+    return before ? { top: before.bottom, bottom: before.bottom + before.height } : whole;
   }
   if (block.tagName === 'TABLE') {
     const offset = target.start - Number(block.dataset.srcLine);
