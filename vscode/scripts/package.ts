@@ -23,5 +23,8 @@ fs.copyFileSync(path.join(here, '../LICENSE'), path.join(stage, 'LICENSE'));
 if (!process.argv.includes('--stage-only')) {
   const output = path.resolve(stage, '../bokuchi-vscode.vsix');
   const vsce = path.join(here, 'node_modules/@vscode/vsce/vsce');
-  execFileSync(process.execPath, [vsce, 'package', '--no-dependencies', '--out', output], { cwd: stage, stdio: 'inherit' });
+  // The README is not at the root of the repository, so vsce cannot work out its relative links.
+  const repository = `${manifest.repository.url}/raw/main/vscode`;
+  const args = [vsce, 'package', '--no-dependencies', '--baseImagesUrl', repository, '--out', output];
+  execFileSync(process.execPath, args, { cwd: stage, stdio: 'inherit' });
 }

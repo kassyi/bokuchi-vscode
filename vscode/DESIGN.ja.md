@@ -46,7 +46,7 @@ flowchart LR
 | Tauri の呼び出し | VS Code での代替 |
 | :--- | :--- |
 | 変数展開 `process_markdown` | TypeScript で同じ処理を実装 |
-| 画像の読み込み `readFile` | `workspace.fs`（ワークスペースとドキュメントのフォルダー内だけ許可） |
+| 画像の読み込み `readFile` | `workspace.fs`（ワークスペースとドキュメントのフォルダー内だけ許可）。`a.svg?v=1`、`/img/a.png`、`C:/docs/a.png` など、本家が解決できないパスは先にラッパーで書き換える |
 | 外部リンク `openUrl` | `env.openExternal` |
 | クリップボード | `env.clipboard` |
 
@@ -189,6 +189,7 @@ vscode/
     upstream.ts           src/ からの import を集約
     parseMarkdown.ts      行番号を付けるラッパー
     lineMap.ts            行の対応表
+    imageSrc.ts           ローカル画像のパス
     reveal.ts             スクロールとハイライト
     variables.ts          変数展開
     shims/                @tauri-apps/* の代替
@@ -204,9 +205,9 @@ vscode/
 
 | 確認内容 | 結果 |
 | :--- | :--- |
-| ユニットテスト | 48 件成功 |
+| ユニットテスト | 74 件成功 |
 | 契約テスト | 34 行すべてに移動、CSP 違反 0 件 |
-| エディターテスト | 両エディターとも 19 件すべて成功 |
+| エディターテスト | 両エディターとも 20 件すべて成功 |
 | 8〜10 月のアップストリーム 3 版への適用（試作版） | ビルド成功。タスクリスト項目だけ行番号が消える |
 
 未検証:

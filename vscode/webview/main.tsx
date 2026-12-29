@@ -43,7 +43,10 @@ function App() {
 
   useEffect(() => {
     let shown = { uri: '', content: '' };
-    const revealer = new Revealer(rootRef.current!, (line) => post({ type: 'revealed', uri: shown.uri, line }));
+    const revealer = new Revealer(rootRef.current!, (line) => {
+      const loadedImages = [...rootRef.current!.querySelectorAll('img')].filter((img) => img.naturalWidth > 0).length;
+      post({ type: 'revealed', uri: shown.uri, line, loadedImages });
+    });
     const unsubscribe = onMessage((message) => {
       switch (message.type) {
         case 'settings':

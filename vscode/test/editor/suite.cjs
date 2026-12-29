@@ -123,6 +123,14 @@ exports.run = async () => {
       await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
     }
   }, () => isPreview(groups()[0].activeTab) && groups()[0].tabs.length === 1);
+  const images = file('images.md');
+  await check('local images are drawn', async () => {
+    // The count comes with a reveal, so reveal again until the images have loaded.
+    for (let i = 0; i < 15 && !(api.state()?.revealed?.loadedImages === 3); i++) {
+      await open(images, i % 2 ? 1 : 9);
+      await sleep(300);
+    }
+  }, () => api.state()?.uri === images.toString() && api.state()?.revealed?.loadedImages === 3);
   await check('closing the preview removes its group', async () => {
     await reset();
     await open(a, 11);

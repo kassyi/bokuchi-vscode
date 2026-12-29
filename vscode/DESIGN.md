@@ -46,7 +46,7 @@ flowchart LR
 | Tauri call | Replacement in VS Code |
 | :--- | :--- |
 | Variable expansion, `process_markdown` | The same logic in TypeScript |
-| Reading images, `readFile` | `workspace.fs`, limited to the workspace and the document's folder |
+| Reading images, `readFile` | `workspace.fs`, limited to the workspace and the document's folder. The wrapper first rewrites paths that upstream cannot resolve, such as `a.svg?v=1`, `/img/a.png` and `C:/docs/a.png` |
 | External links, `openUrl` | `env.openExternal` |
 | Clipboard | `env.clipboard` |
 
@@ -189,6 +189,7 @@ vscode/
     upstream.ts           all imports from src/
     parseMarkdown.ts      wrapper that adds line numbers
     lineMap.ts            line map
+    imageSrc.ts           local image paths
     reveal.ts             scrolling and highlighting
     variables.ts          variable expansion
     shims/                stand-ins for @tauri-apps/*
@@ -204,9 +205,9 @@ vscode/
 
 | Check | Result |
 | :--- | :--- |
-| Unit tests | 48 passed |
+| Unit tests | 74 passed |
 | Contract tests | All 34 lines revealed, no CSP violations |
-| Editor tests | 19 of 19 passed in both editors |
+| Editor tests | 20 of 20 passed in both editors |
 | Three upstream versions from August to October (prototype) | Built. Only task list items lost their line numbers |
 
 Not tested:

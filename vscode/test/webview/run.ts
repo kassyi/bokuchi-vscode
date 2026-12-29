@@ -37,13 +37,15 @@ try {
   });
   await page.addInitScript(() => {
     const posted: unknown[] = [];
+    const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const png = Uint8Array.from(atob(pixel), (c) => c.charCodeAt(0));
     Object.assign(window, {
       posted,
       acquireVsCodeApi: () => ({
         setState() {},
         postMessage(m: { type: string; id: number }) {
           posted.push(m);
-          if (m.type === 'request') window.postMessage({ type: 'response', id: m.id, ok: true, value: new Uint8Array([1]) }, '*');
+          if (m.type === 'request') window.postMessage({ type: 'response', id: m.id, ok: true, value: png }, '*');
         },
       }),
     });
@@ -105,6 +107,8 @@ try {
   assert.deepEqual(await place(2), await place(1), 'the settings button takes the place of the export button');
   await page.click('button[aria-label="Settings"]');
   assert.ok(await page.evaluate(() => (window as any).posted.some((m: any) => m.request?.method === 'openSettings')));
+
+  await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.markdown-preview img')!.naturalWidth === 1);
 
   // Reveal every numbered line and check that the highlight covers it.
   const targets = fixture.split('\n').flatMap((line, i) => (/@\d+;/.test(line) ? [i] : []));

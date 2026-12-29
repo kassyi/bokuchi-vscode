@@ -32,13 +32,14 @@ export type ToWebview =
   | { type: 'response'; id: number; ok: false; error: string };
 
 export type HostRequest =
-  | { method: 'readImage'; path: string }
+  /** `rooted` means that the path did not start from the folder of the document. */
+  | { method: 'readImage'; path: string; rooted: boolean }
   | { method: 'openExternal'; url: string }
   | { method: 'writeClipboard'; text: string }
   | { method: 'openSettings' };
 
 export type ToHost =
   | { type: 'ready' }
-  /** A reveal finished. `line` is the first line of the block that was revealed (0-based). */
-  | { type: 'revealed'; uri: string; line: number }
+  /** A reveal finished. `line` is the first line of the block that was revealed (0-based). `loadedImages` is for the tests. */
+  | { type: 'revealed'; uri: string; line: number; loadedImages: number }
   | { type: 'request'; id: number; request: HostRequest };

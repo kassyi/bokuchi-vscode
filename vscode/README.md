@@ -2,7 +2,7 @@
 
 An unofficial extension that shows the [Bokuchi](https://github.com/Bokuchi-Editor/bokuchi) Markdown preview in a VS Code or Antigravity tab. It supports KaTeX, Mermaid, PlantUML and GitHub Alerts.
 
-![Preview highlighting a table row](https://raw.githubusercontent.com/kassyi/bokuchi-vscode/main/vscode/docs/images/reveal-table-row.png)
+![Preview highlighting a table row](docs/images/reveal-table-row.png)
 
 ## Installation
 
