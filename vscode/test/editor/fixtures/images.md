@@ -2,8 +2,8 @@
 
 ![relative](img/dot.svg)
 
-![query](./img/dot.svg?v=1)
+<img alt="query" src="./img/dot.svg?v=1">
 
-![rooted](/img/dot.svg)
+<img alt="rooted" src="/img/dot.svg">
 
 end
