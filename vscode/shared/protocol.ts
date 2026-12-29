@@ -12,6 +12,8 @@ export interface PreviewSettingsMessage {
   variables: Record<string, string>;
   /** Display language of VS Code (`ja`, `zh-cn`, ...). */
   language: string;
+  /** Translated label of the settings button. */
+  settingsLabel: string;
 }
 
 /** Lines to reveal. 0-based, and `end` is inclusive. */
@@ -32,7 +34,8 @@ export type ToWebview =
 export type HostRequest =
   | { method: 'readImage'; path: string }
   | { method: 'openExternal'; url: string }
-  | { method: 'writeClipboard'; text: string };
+  | { method: 'writeClipboard'; text: string }
+  | { method: 'openSettings' };
 
 export type ToHost =
   | { type: 'ready' }

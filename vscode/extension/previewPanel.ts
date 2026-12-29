@@ -28,6 +28,7 @@ function readSettings(): PreviewSettingsMessage {
     enableEmoji: c.get('enableEmoji', true),
     variables: c.get('variables', {}),
     language: vscode.env.language,
+    settingsLabel: vscode.l10n.t('Open Bokuchi Settings'),
   };
 }
 
@@ -197,6 +198,9 @@ export class PreviewPanel {
       }
       case 'writeClipboard':
         return vscode.env.clipboard.writeText(request.text);
+      case 'openSettings':
+        await vscode.commands.executeCommand('bokuchi.openSettings', true);
+        return undefined;
       default:
         throw new Error('Unsupported request');
     }

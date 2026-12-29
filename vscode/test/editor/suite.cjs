@@ -35,14 +35,13 @@ exports.run = async () => {
     save(false);
   };
   const range = (line) => new vscode.Range(line - 1, 0, line - 1, 0);
-  const open = (uri, line) => vscode.commands.executeCommand('vscode.open', uri, { selection: range(line), viewColumn: 1 });
+  const open = (uri, line) => vscode.commands.executeCommand('vscode.open', uri, { selection: range(line) });
   const claude = async (uri, line) => {
-    const editor = await vscode.window.showTextDocument(uri, { viewColumn: 1 });
+    const editor = await vscode.window.showTextDocument(uri);
     editor.revealRange(range(line), vscode.TextEditorRevealType.InCenter);
     editor.selection = new vscode.Selection(range(line).start, range(line).end);
   };
   const quickOpen = async (text) => {
-    await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
     // Loading time varies, so keep accepting until the expected file opens.
     const name = `/${text.split(':')[0]}`;
     const opened = () => vscode.window.activeTextEditor?.document.uri.path.endsWith(name);
@@ -77,6 +76,106 @@ exports.run = async () => {
 
   const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs);
   const previews = tabs.filter((t) => t.input instanceof vscode.TabInputWebview).length;
+  const check = async (name, action, test) => {
+    const started = Date.now();
+    let ok = false;
+    let error;
+    try {
+      await action();
+      ok = await until(test);
+    } catch (e) {
+      error = String(e);
+    }
+    const state = groups().map((g) => `${g.viewColumn}${g.isActive ? '*' : ''}: ${g.tabs.map((t) => t.label)}`);
+    results.push({ name, ok, ms: Date.now() - started, error, state, text: vscode.window.activeTextEditor?.document.uri.path });
+    save(false);
+  };
+  // tabGroups.all is not sorted by column.
+  const groups = () => [...vscode.window.tabGroups.all].sort((x, y) => x.viewColumn - y.viewColumn);
+  const isPreview = (tab) => tab?.input instanceof vscode.TabInputWebview;
+  const shows = (group, uri) => group?.activeTab?.input?.uri?.toString() === uri.toString();
+  /** The preview is directly left of the focused text editor, and there are `total` groups. */
+  const leftOf = (uri, total) => () => {
+    const at = groups().findIndex((g) => g.isActive);
+    return groups().length === total && shows(groups()[at], uri) && at > 0 && isPreview(groups()[at - 1].activeTab);
+  };
+  const reset = async () => {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await vscode.commands.executeCommand('workbench.action.joinAllGroups');
+    if (!(await until(() => !api.state() && groups().length === 1 && groups()[0].tabs.length === 0))) throw new Error('could not reset the layout');
+  };
+  const press = (uri) => vscode.commands.executeCommand('bokuchi.openToSide', uri);
+
+  await check('the preview is left of the text editor', () => {}, leftOf(a, 2));
+  await check('pressing the button again keeps the layout', () => press(a), leftOf(a, 2));
+  await check('a file opened from the preview does not cover it', async () => {
+    await vscode.commands.executeCommand('workbench.action.focusLeftGroup');
+    await until(() => isPreview(groups().find((g) => g.isActive)?.activeTab));
+    await open(b, 11);
+  }, leftOf(b, 2));
+  await check('settings do not cover the preview', async () => {
+    await vscode.commands.executeCommand('workbench.action.focusLeftGroup');
+    await until(() => isPreview(groups().find((g) => g.isActive)?.activeTab));
+    // The second time, the settings are already open and no text editor is visible.
+    for (let i = 0; i < 2; i++) {
+      await vscode.commands.executeCommand('bokuchi.openSettings', true);
+      await sleep(700);
+      await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
+    }
+  }, () => isPreview(groups()[0].activeTab) && groups()[0].tabs.length === 1);
+  await check('closing the preview removes its group', async () => {
+    await reset();
+    await open(a, 11);
+    await press(a);
+    await until(leftOf(a, 2));
+    await vscode.window.tabGroups.close(groups()[0].activeTab);
+  }, () => groups().length === 1 && shows(groups()[0], a));
+  await check('no lock is left behind when the preview closes last', async () => {
+    await press(a);
+    await until(leftOf(a, 2));
+    await vscode.window.tabGroups.close(groups()[1].activeTab);
+    await until(() => groups().length === 1);
+    await vscode.window.tabGroups.close(groups()[0].activeTab);
+    await until(() => groups()[0].tabs.length === 0);
+    await sleep(300);
+    await open(b, 11);
+    await until(() => shows(groups().find((g) => g.isActive), b));
+  }, () => groups().length === 1 && shows(groups()[0], b));
+  await check('a preview on the right moves to the left', async () => {
+    await reset();
+    await open(a, 11);
+    await vscode.commands.executeCommand('bokuchi.open', a);
+    await vscode.commands.executeCommand('workbench.action.moveEditorToRightGroup');
+    await until(() => isPreview(groups()[1]?.activeTab) && vscode.window.visibleTextEditors.length === 1);
+    await press(a);
+  }, leftOf(a, 2));
+  await check('the button of an inactive group opens its own file', async () => {
+    await reset();
+    await open(a, 11);
+    await vscode.window.showTextDocument(b, { viewColumn: vscode.ViewColumn.Beside });
+    await press(a);
+  }, () => leftOf(a, 3)() && api.state()?.uri === a.toString());
+
+  /** Number of groups in the focused window. */
+  const inWindow = async () => {
+    const count = (g) => (g.groups ? g.groups.reduce((n, c) => n + count(c), 0) : 1);
+    return count(await vscode.commands.executeCommand('vscode.getEditorLayout'));
+  };
+  await check('the preview moves to the floating window of the text editor', async () => {
+    await reset();
+    await open(a, 11);
+    await press(a);
+    await open(b, 21);
+    await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+    await until(() => groups().length === 3);
+    await sleep(500);
+    if ((await inWindow()) !== 1) throw new Error('the text editor did not move to a new window');
+    await press(b);
+    await until(() => isPreview(groups().at(-2)?.activeTab));
+    if ((await inWindow()) !== 2) throw new Error('the preview is in another window');
+  }, () => leftOf(b, groups().length)() && api.state()?.uri === b.toString() && api.state()?.revealed?.line === 20);
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+
   results.push({ name: 'only one preview is open', ok: previews === 1, ms: 0, state: previews });
   save(true);
 };
