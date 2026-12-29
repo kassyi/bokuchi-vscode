@@ -204,6 +204,30 @@ exports.run = async () => {
     await behind();
     await source();
   }, besidePreview);
+  await check('the source button finds a tab that is not next to the preview', async () => {
+    await behind();
+    await vscode.commands.executeCommand('workbench.action.newGroupLeft');
+    // The preview does not follow a file that is not Markdown.
+    fs.writeFileSync(file('between.txt').fsPath, 'between');
+    await open(file('between.txt'), 1);
+    if (!(await until(() => groups().length === 3 && shows(groups()[1], file('between.txt'))))) throw new Error('could not prepare the layout');
+    await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
+    if (!(await until(() => isPreview(groups().find((g) => g.isActive)?.activeTab)))) throw new Error('the preview is not focused');
+    await vscode.commands.executeCommand('bokuchi.showSource');
+  }, () => groups().length === 3 && groups()[2].isActive && shows(groups()[2], a) && groups()[1].tabs.length === 1);
+  await check('the source button opens a closed file in the same place', async () => {
+    await reset();
+    await open(a, 11);
+    await press(a);
+    await until(leftOf(a, 2));
+    await vscode.window.tabGroups.close(groups()[0].activeTab);
+    await until(() => groups().length === 1 && !api.state());
+    await vscode.commands.executeCommand('bokuchi.open', a);
+    if (!(await until(() => isPreview(groups()[0].activeTab)))) throw new Error('the preview did not open in the same place');
+    await vscode.window.tabGroups.close(groups()[0].tabs.find((t) => t.input?.uri));
+    await until(() => groups()[0].tabs.length === 1);
+    await vscode.commands.executeCommand('bokuchi.showSource');
+  }, () => groups().length === 1 && groups()[0].tabs.length === 2 && shows(groups()[0], a));
   await check('the source button opens a closed file beside the preview', async () => {
     await behind();
     await vscode.window.tabGroups.close(groups()[1].tabs.find((t) => t.input?.uri?.path.endsWith('/a.md')));

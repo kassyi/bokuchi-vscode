@@ -5,6 +5,8 @@ import { isMarkdown, PreviewPanel, VIEW_TYPE } from './previewPanel';
 let current: PreviewPanel | undefined;
 /** Whether we locked the group of the preview. VS Code also restores the lock after a reload. */
 let locked = false;
+/** Whether the preview has its own group next to the text editor. */
+let beside = false;
 /** Runs the open commands one at a time so that two panels are never created. */
 let queue: Promise<void> = Promise.resolve();
 
@@ -50,6 +52,7 @@ async function open(context: vscode.ExtensionContext, uri: unknown, left: boolea
   const reveal: RevealTarget = { start: selection.start.line, end: selection.end.line, highlight: true };
   // The layout commands below act on the focused group.
   await vscode.window.showTextDocument(document, { viewColumn: editor.viewColumn });
+  beside = left;
   if (current) {
     if (!left || (await isLeftOf(current, editor))) {
       current.show(document, reveal);
@@ -89,7 +92,7 @@ async function showSource(): Promise<void> {
   const visible = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === uri);
   const group = vscode.window.tabGroups.all.find((g) => g.tabs.some((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === uri));
   // An explicit column ignores the lock, so a closed file would cover the preview.
-  const fallback = locked ? vscode.ViewColumn.Beside : current.panel.viewColumn;
+  const fallback = beside ? vscode.ViewColumn.Beside : current.panel.viewColumn;
   await vscode.window.showTextDocument(current.uri, { viewColumn: visible?.viewColumn ?? group?.viewColumn ?? fallback });
 }
 
@@ -130,6 +133,7 @@ export function activate(context: vscode.ExtensionContext) {
         try {
           if (current || !state?.uri) throw new Error('Nothing to restore');
           locked = true;
+          beside = true;
           await attach(context, panel, await vscode.workspace.openTextDocument(vscode.Uri.parse(state.uri, true)));
         } catch {
           panel.dispose();
