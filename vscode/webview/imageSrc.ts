@@ -29,6 +29,12 @@ export function localImageSrc(src: string): string | undefined {
 
 const SRC = /(\ssrc\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/i;
 
+/** The first URL of a srcset attribute. URLs can contain commas, so only a space or a comma at the end closes one. */
+function firstOfSrcset(source: string): string | undefined {
+  const value = /\ssrcset\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)/i.exec(source)?.[1].replace(/^(["'])(.*)\1$/s, '$2');
+  return value && /[^\s,]\S*/.exec(value)?.[0].replace(/,+$/, '').replaceAll('"', '&quot;');
+}
+
 /**
  * Replaces `<picture>` with plain images, because upstream resolves only `<img src>`.
  * Light and dark variants become two images, and overrides.css shows the one for the theme of the preview.
@@ -40,7 +46,7 @@ function flattenPictures(html: string): string {
     const variants = new Map<string, string>();
     for (const [source] of inner.matchAll(/<source\b[^>]*>/gi)) {
       const scheme = /prefers-color-scheme:\s*(dark|light)/i.exec(source)?.[1].toLowerCase();
-      const url = /\ssrcset\s*=\s*["']?\s*([^\s"',>]+)/i.exec(source)?.[1];
+      const url = firstOfSrcset(source);
       if (scheme && url && !variants.has(scheme)) variants.set(scheme, url);
     }
     if (variants.size === 0) return img;

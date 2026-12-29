@@ -21,8 +21,15 @@ function locate(block: HTMLElement, target: RevealTarget): { top: number; bottom
   if (block.dataset.srcCode !== undefined) {
     const code = block.querySelector('pre code');
     const first = Number(block.dataset.srcCode);
-    const range = code && lineRange(code, target.start - first, target.end - first);
-    return range?.getBoundingClientRect() ?? whole;
+    const rectOf = (from: number, to: number) => {
+      const rect = code ? lineRange(code, from, to)?.getBoundingClientRect() : undefined;
+      return rect && rect.height > 0 ? rect : undefined;
+    };
+    const rect = rectOf(target.start - first, target.end - first);
+    if (rect) return rect;
+    // An empty last line is not drawn, so use the space below the line before it.
+    const before = rectOf(target.start - first - 1, target.start - first - 1);
+    return before ? { top: before.bottom, bottom: before.bottom + before.height } : whole;
   }
   if (block.tagName === 'TABLE') {
     const offset = target.start - Number(block.dataset.srcLine);
@@ -38,7 +45,9 @@ function lineRange(code: Element, from: number, to: number): Range | undefined {
   if (from < 0 || from >= lines.length) return undefined;
   const last = Math.min(Math.max(from, to), lines.length - 1);
   const start = lines.slice(0, from).reduce((n, l) => n + l.length + 1, 0);
-  const end = lines.slice(0, last + 1).reduce((n, l) => n + l.length + 1, 0) - 1;
+  let end = lines.slice(0, last + 1).reduce((n, l) => n + l.length + 1, 0) - 1;
+  // An empty range has no size, so select the line break of an empty line.
+  if (end === start && last < lines.length - 1) end++;
   const range = document.createRange();
   const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
   let offset = 0;
@@ -72,8 +81,14 @@ export class Revealer {
 
   /** Reveals `target` once `content` is on screen. */
   request(content: string, target: RevealTarget): void {
-    this.pending = { content, target };
+    // Empty content is never rendered, so do not keep a target that would apply once something is typed.
+    this.pending = content ? { content, target } : undefined;
     this.attempt();
+  }
+
+  /** The content changed before a pending reveal was applied, so apply it to the new content. */
+  update(content: string): void {
+    if (this.pending) this.request(content, this.pending.target);
   }
 
   /** Cancels a pending reveal, for example when the document changes. */
@@ -106,6 +121,11 @@ export class Revealer {
       const view = scroller.getBoundingClientRect();
       if (!block) {
         scroller.scrollTop = 0;
+        return;
+      }
+      if (!block.isConnected) {
+        // Rendering again replaced the block, and its line may have moved. Keep the scroll position.
+        this.stop?.();
         return;
       }
       const { top, bottom } = locate(block, target);

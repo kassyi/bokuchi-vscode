@@ -18,12 +18,13 @@ import {
   type PreviewSettings,
   type RenderingSettings,
 } from './upstream';
+import { isVsCodeDark } from './vsCodeTheme';
 import './overrides.css';
 
 const LANGUAGES: Record<string, string> = { 'zh-cn': 'zh-CN', 'zh-tw': 'zh-Hant', 'pt-br': 'pt-BR' };
 
 function useVsCodeDark(): boolean {
-  const read = () => /\bvscode-(dark|high-contrast)\b(?!-light)/.test(document.body.className);
+  const read = () => isVsCodeDark(document.body.classList);
   const [dark, setDark] = useState(read);
   useEffect(() => {
     const observer = new MutationObserver(() => setDark(read()));
@@ -60,6 +61,7 @@ function App() {
           shown = { uri: message.uri, content: message.content };
           setDoc({ uri: message.uri, path: message.path, content: message.content });
           if (message.reveal) revealer.request(message.content, message.reveal);
+          else revealer.update(message.content);
           return;
         case 'reveal':
           if (message.uri === shown.uri) revealer.request(shown.content, message.reveal);

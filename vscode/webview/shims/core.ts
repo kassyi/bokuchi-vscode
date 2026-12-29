@@ -5,8 +5,9 @@ import { expandVariables } from '../variables';
 export async function invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   if (command === 'process_markdown') {
     const content = args.content as string;
-    beginRun(content);
-    return expandVariables(content, (args.globalVariables ?? {}) as Record<string, string>) as T;
+    const expanded = expandVariables(content, (args.globalVariables ?? {}) as Record<string, string>);
+    beginRun(content, expanded);
+    return expanded as T;
   }
   throw new Error(`Command is not supported in VS Code: ${command}`);
 }

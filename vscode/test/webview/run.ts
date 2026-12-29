@@ -71,6 +71,8 @@ try {
     return {
       katex: count('.katex'),
       mermaid: count('.mermaid-diagram svg'),
+      plantuml: count('.plantuml-diagram svg'),
+      diagramErrors: count('.mermaid-error, .plantuml-error'),
       codeAsDiagram: count('code.language-plantuml, code.language-mermaid'),
       copy: count('.code-copy-button'),
       checkbox: count('.markdown-checkbox'),
@@ -93,6 +95,8 @@ try {
   assert.ok(facts.tagged > 35, 'blocks have line numbers');
   assert.ok(facts.katex >= 2);
   assert.equal(facts.mermaid, 1);
+  assert.equal(facts.plantuml, 1);
+  assert.equal(facts.diagramErrors, 0);
   assert.equal(facts.codeAsDiagram, 0, 'PlantUML and Mermaid became diagrams');
   assert.equal(facts.copy, 2);
   assert.equal(facts.checkbox, 2);
@@ -149,6 +153,80 @@ try {
     end,
     { timeout: 15_000 },
   );
+
+  const failures: string[] = [];
+
+  // An empty line in a code block has no text, but the highlight still belongs between its neighbors.
+  const blank = next.split('\n').findIndex((l) => l.startsWith('const b')) + 1;
+  await send({ type: 'reveal', uri: 'file:///b.md', reveal: { start: blank, end: blank, highlight: true } });
+  const around = await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const m = document.querySelector('.bk-reveal')!.getBoundingClientRect();
+    const code = document.querySelector('[data-src-code] pre code')!.getBoundingClientRect();
+    return { height: m.height, middle: (m.top + m.bottom) / 2, top: code.top, bottom: code.bottom };
+  });
+  // The block has four lines and the empty one is the third.
+  const share = (around.middle - around.top) / (around.bottom - around.top);
+  if (!(around.height > 0 && share > 0.5 && share < 0.75)) failures.push(`empty code line: ${JSON.stringify(around)}`);
+
+  // An edit right after a reveal replaces the blocks. The scroll position must stay.
+  const settled = (content: string) =>
+    page.evaluate(async (n) => {
+      const run = () => document.querySelector<HTMLElement>('[data-src-run]')?.dataset.srcRun;
+      const before = run();
+      window.postMessage({ type: 'document', uri: 'file:///b.md', path: '/b.md', content: n }, '*');
+      const scroller = document.querySelector('.markdown-preview')!.parentElement!;
+      const from = scroller.scrollTop;
+      for (const until = Date.now() + 15_000; run() === before; ) {
+        if (Date.now() > until) throw new Error('the edit was not rendered');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await new Promise((r) => setTimeout(r, 200));
+      return { from, to: scroller.scrollTop, markers: document.querySelectorAll('.bk-reveal').length };
+    }, content);
+  const kept = await settled(`${next}\n\nadded`);
+  if (kept.from < 100 || Math.abs(kept.to - kept.from) > 5 || kept.markers > 0) failures.push(`edit after a reveal: ${JSON.stringify(kept)}`);
+
+  // An edit that arrives before a reveal is on screen must not drop the reveal.
+  const jumped = await page.evaluate(
+    async ([first, second, line]) => {
+      const message = { type: 'document', uri: 'file:///c.md', path: '/c.md' };
+      window.postMessage({ ...message, content: first, reveal: { start: line, end: line, highlight: true } }, '*');
+      window.postMessage({ ...message, content: second }, '*');
+      // The highlight has to be there together with the second content. A reveal of the first content does not count.
+      const done = () =>
+        document.querySelector('.markdown-preview')!.textContent!.includes('added') &&
+        document.querySelectorAll('.bk-reveal').length === 1 &&
+        (window as any).posted.some((m: any) => m.type === 'revealed' && m.uri === 'file:///c.md' && m.line === line);
+      for (const until = Date.now() + 8000; Date.now() < until && !done(); ) await new Promise((r) => setTimeout(r, 50));
+      return done();
+    },
+    [next, `${next}\n\nadded`, end] as const,
+  );
+  if (!jumped) failures.push('edit before a reveal: the reveal was dropped');
+
+  // The empty line before the closing fence has nothing after it to select.
+  const code = '```\none\ntwo\n\n```';
+  await send({ type: 'document', uri: 'file:///d.md', path: '/d.md', content: code, reveal: { start: 3, end: 3, highlight: true } });
+  await page.waitForFunction(() => (window as any).posted.some((m: any) => m.type === 'revealed' && m.uri === 'file:///d.md'), null, { timeout: 15_000 });
+  const last = await page.evaluate(() => {
+    const m = document.querySelector('.bk-reveal')!.getBoundingClientRect();
+    const text = document.createTreeWalker(document.querySelector('[data-src-code] pre code')!, NodeFilter.SHOW_TEXT);
+    let two = 0;
+    let line = 0;
+    for (let node = text.nextNode(); node; node = text.nextNode()) {
+      const at = node.textContent!.indexOf('two');
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 3);
+      two = range.getBoundingClientRect().bottom;
+      line = range.getBoundingClientRect().height;
+    }
+    return { top: m.top, height: m.height, two, line };
+  });
+  if (last.two === 0 || last.top < last.two - 2 || last.height > last.line * 1.5) failures.push(`last empty code line: ${JSON.stringify(last)}`);
+  assert.deepEqual(failures, [], 'reveals survive edits');
 
   assert.deepEqual(problems, [], 'no CSP violations or exceptions');
   console.log(`Contract tests passed (${targets.length} lines revealed)`);

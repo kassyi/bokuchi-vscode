@@ -1,20 +1,30 @@
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
 export interface Editor { name: string; command: string }
 
-/** Finds editor CLIs on PATH. */
-export function findEditors(): Editor[] {
+/** Finds editor CLIs on PATH. The output of where.exe depends on the code page, so look at the folders instead. */
+export function findEditors(searchPath = process.env.PATH ?? ''): Editor[] {
   const windows = process.platform === 'win32';
+  // Windows allows quotes around an entry.
+  const folders = searchPath.split(path.delimiter).map((f) => (windows ? f.replaceAll('"', '') : f)).filter(Boolean);
   return ['code', 'antigravity-ide'].flatMap((name) => {
-    const found = spawnSync(windows ? 'where.exe' : 'which', [name], { encoding: 'utf8' });
-    if (found.status !== 0) return [];
-    const paths = found.stdout.split(/\r?\n/).filter(Boolean);
-    const command = windows ? paths.find((p) => p.toLowerCase().endsWith('.cmd')) : paths[0];
+    const command = folders.map((f) => path.join(f, windows ? `${name}.cmd` : name)).find(isExecutable);
     return command ? [{ name, command }] : [];
   });
 }
 
-/** Runs a CLI and returns its exit code, or -1 on timeout. */
+function isExecutable(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Runs a CLI and returns its exit code, or -1 when it does not start or times out. */
 export function runEditor(editor: Editor, args: string[], env: Record<string, string> = {}, timeout = 120_000): Promise<number> {
   const windows = process.platform === 'win32';
   // A .cmd file only starts through cmd.exe, so quote every argument.
@@ -28,9 +38,11 @@ export function runEditor(editor: Editor, args: string[], env: Record<string, st
       else child.kill();
       resolve(-1);
     }, timeout);
-    child.on('exit', (code) => {
+    const finish = (code: number | null) => {
       clearTimeout(timer);
       resolve(code ?? -1);
-    });
+    };
+    child.on('exit', finish);
+    child.on('error', () => finish(-1));
   });
 }

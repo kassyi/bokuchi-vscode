@@ -1,5 +1,6 @@
 /** Starts the installed VS Code / Antigravity with a throwaway profile and runs suite.cjs. */
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { findEditors, runEditor } from '../../scripts/editors.ts';
@@ -14,17 +15,26 @@ if (editors.length === 0) {
   process.exit(1);
 }
 
+/** Finds a free port, so that the suite can click in the windows of the editor. */
+const freePort = () => new Promise<number>((resolve) => {
+  const server = net.createServer().listen(0, '127.0.0.1', () => {
+    const { port } = server.address() as net.AddressInfo;
+    server.close(() => resolve(port));
+  });
+});
+
 const outcomes = await Promise.all(
   editors.map(async (editor) => {
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bokuchi-editor-'));
     const fixtures = path.join(work, 'ws');
     fs.cpSync(path.join(here, 'fixtures'), fixtures, { recursive: true });
+    const port = await freePort();
     const resultFile = path.join(work, 'result.json');
     await runEditor(editor, [
       '--wait', `--user-data-dir=${path.join(work, 'user')}`, `--extensions-dir=${path.join(work, 'ext')}`,
       `--extensionDevelopmentPath=${stage}`, `--extensionTestsPath=${path.join(here, 'suite.cjs')}`,
-      '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', fixtures,
-    ], { BOKUCHI_RESULT: resultFile, BOKUCHI_FIXTURES: fixtures }, 110_000);
+      `--remote-debugging-port=${port}`, '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', fixtures,
+    ], { BOKUCHI_RESULT: resultFile, BOKUCHI_FIXTURES: fixtures, BOKUCHI_PORT: String(port) }, 110_000);
     const report = fs.existsSync(resultFile)
       ? (JSON.parse(fs.readFileSync(resultFile, 'utf8')) as { version: string; done: boolean; results: Result[] })
       : { version: 'unknown', done: false, results: [] };

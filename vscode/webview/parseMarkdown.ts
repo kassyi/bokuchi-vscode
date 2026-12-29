@@ -2,12 +2,13 @@
  * Wraps the upstream parseMarkdownToHtml and adds line numbers of the original Markdown.
  * The build swaps it in for src/utils/parseMarkdown.ts (vite.config.mts).
  */
-import { Marked, type MarkedOptions, type Token, type Tokens } from 'marked';
+import { Marked, Tokenizer, type MarkedOptions, type Token, type Tokens } from 'marked';
 import { parseMarkdownToHtml as original, type ParseMarkdownOptions } from '../../src/utils/parseMarkdown';
 import { fixCjkEmphasis } from '../../src/utils/cjkEmphasis';
 import { githubAlertsExtension } from '../../src/utils/githubAlerts';
 import { rewriteImageSources } from './imageSrc';
 import { mapLines } from './lineMap';
+import { collapseMath, hasMathPlaceholder } from './mathLines';
 import { currentRun } from './run';
 
 export type { ParseMarkdownOptions };
@@ -35,6 +36,20 @@ interface Expected {
 
 const countNewlines = (text: string) => text.split('\n').length - 1;
 const leadingBlankLines = (raw: string) => countNewlines(/^\s*/.exec(raw)![0]);
+
+/**
+ * marked returns no token for a link definition whose label is already defined, and its lines would be missing.
+ * Makes every label unique. Links are not resolved then, but only the blocks are used here.
+ */
+class DefinitionTokenizer extends Tokenizer {
+  private count = 0;
+
+  override def(src: string): Tokens.Def | undefined {
+    const token = super.def(src);
+    if (token) token.tag += `\n${this.count++}`;
+    return token;
+  }
+}
 
 /**
  * Lists blocks and their first lines in the order in which marked calls the renderer.
@@ -79,7 +94,7 @@ function listBlocks(tokens: Token[], start: number, loose: boolean, lines: strin
 }
 
 function expectedBlocks(markdown: string): Expected[] {
-  const options: MarkedOptions = { gfm: true, breaks: true };
+  const options: MarkedOptions = { gfm: true, breaks: true, tokenizer: new DefinitionTokenizer() };
   const text = fixCjkEmphasis(markdown);
   const alerts = githubAlertsExtension();
   let tokens: Token[] = new Marked(alerts).lexer(text, options);
@@ -92,7 +107,13 @@ function expectedBlocks(markdown: string): Expected[] {
 
 export async function parseMarkdownToHtml(markdown: string, options: ParseMarkdownOptions): Promise<string> {
   const run = currentRun();
-  const lineOf = mapLines(markdown.split('\n'), run.source.split(/\r?\n/));
+  // Undo the steps before this one in reverse. Math is counted exactly, the rest comes from a diff.
+  const { lines, starts } = hasMathPlaceholder(markdown)
+    ? collapseMath(run.expanded)
+    : { lines: run.expanded.split('\n'), starts: undefined };
+  const toExpanded = mapLines(markdown.split('\n'), lines);
+  const toSource = mapLines(run.expanded.split('\n'), run.source.split(/\r?\n/));
+  const lineOf = toExpanded.map((line) => toSource[starts ? starts[line] : line]);
   const queue = expectedBlocks(markdown);
   let position = 0;
   let synced = true;
@@ -122,7 +143,7 @@ export async function parseMarkdownToHtml(markdown: string, options: ParseMarkdo
       const attribute = `data-src-line="${lineOf[line]}"`;
       if (type !== 'code') return html.replace(/^<([a-z][a-z0-9]*)/, `<$1 ${attribute}`);
       // Later steps look for `<pre><code` with a regular expression, so do not add attributes to <pre>.
-      const fenced = /^\s*(```|~~~)/.test(token.raw) ? 1 : 0;
+      const fenced = (token as Tokens.Code).codeBlockStyle === 'indented' ? 0 : 1;
       return `<div class="bk-code" ${attribute} data-src-code="${lineOf[line] + fenced}">${html}</div>\n`;
     };
   }

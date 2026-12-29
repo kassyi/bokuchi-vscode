@@ -90,7 +90,7 @@ export class PreviewPanel {
 
   /** Switches the document. For the same document, only applies `reveal`. */
   show(document: vscode.TextDocument, reveal?: RevealTarget): void {
-    if (document.uri.toString() !== this.document.uri.toString() || document !== this.document) {
+    if (document !== this.document) {
       this.document = document;
       this.updateTitle();
       this.sendDocument(reveal);
@@ -101,7 +101,8 @@ export class PreviewPanel {
 
   private follow(editor: vscode.TextEditor): void {
     if (!isMarkdown(editor.document)) return;
-    if (editor.document.uri.toString() === this.document.uri.toString()) return;
+    // Do not compare URIs: a file that was closed and opened again has a new document, and the old one gets no more edits.
+    if (editor.document === this.document) return;
     // A requested line arrives later as a selection event. Start from the current cursor position.
     this.show(editor.document, targetOf(editor.selection, false));
   }
@@ -195,9 +196,10 @@ export class PreviewPanel {
         return new Uint8Array(await vscode.workspace.fs.readFile(uri.with({ path: allowed })));
       }
       case 'openExternal': {
-        const url = vscode.Uri.parse(request.url, true);
-        if (!['http', 'https', 'mailto'].includes(url.scheme)) throw new Error(`URL is not allowed: ${request.url}`);
-        return vscode.env.openExternal(url);
+        const url = new URL(request.url);
+        if (!['http:', 'https:', 'mailto:'].includes(url.protocol)) throw new Error(`URL is not allowed: ${request.url}`);
+        // Uri decodes %23 and %26, which changes the address (microsoft/vscode#85930). A string is passed on as it is, but the type does not allow it.
+        return vscode.env.openExternal(url.href as unknown as vscode.Uri);
       }
       case 'writeClipboard':
         return vscode.env.clipboard.writeText(request.text);

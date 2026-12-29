@@ -84,6 +84,7 @@ The `kind` of the selection event decides what to follow.
 - Only one Bokuchi tab is open at a time. It is restored when the window reloads.
 - The button always opens it in a new group left of the text editor, in the same window. If Bokuchi is open in another place or in a floating window, it moves there.
 - The API does not tell which window a group is in. When there are several windows, the button therefore always creates the tab again.
+- `newGroupLeft` and `lockEditorGroup` act on the main window while no window has the focus. The button therefore passes its own group to `splitEditorLeft`, and an empty document behind the preview tells which group to lock. Both arguments are undocumented, and the editor tests cover them.
 - The group is locked, so links and files opened while the preview has focus do not cover it. An extension that explicitly opens a file in the first column still can.
 - It follows Markdown with the `file:` or `untitled:` scheme only, so the base side of a diff is ignored.
 - For 3 seconds after a reveal, it corrects the position while diagrams and images change the layout. Scrolling or any other input stops this.
@@ -106,6 +107,7 @@ flowchart LR
 ```
 
 - The map is anchored on lines that occur exactly once on both sides. Lines changed only in part are matched by their common prefix and suffix.
+- Math is not left to the diff. `mathLines.ts` repeats the replacement and counts the lines that each expression took.
 - The wrapper reproduces the order in which marked renders blocks and compares them one by one. After a mismatch, it adds no more line numbers.
 - Some lines have no number: `:::shake`, raw HTML and the first line of a GitHub Alert. Revealing one goes to the block before it.
 - In code blocks and tables, only the matching line is highlighted.
@@ -189,8 +191,10 @@ vscode/
     upstream.ts           all imports from src/
     parseMarkdown.ts      wrapper that adds line numbers
     lineMap.ts            line map
+    mathLines.ts          lines that math took up
     imageSrc.ts           local image paths
     reveal.ts             scrolling and highlighting
+    vsCodeTheme.ts        light or dark theme of the editor
     variables.ts          variable expansion
     shims/                stand-ins for @tauri-apps/*
   shared/                 postMessage types, CSP
