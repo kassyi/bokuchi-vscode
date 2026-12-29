@@ -1,0 +1,204 @@
+import * as vscode from 'vscode';
+import type { HostRequest, PreviewSettingsMessage, RevealTarget, ToHost, ToWebview } from '../shared/protocol';
+import { buildHtml } from './html';
+import { resolveAllowedImage } from './imagePath';
+
+export const VIEW_TYPE = 'bokuchi.preview';
+const UPDATE_DELAY_MS = 150;
+
+export function isMarkdown(document: vscode.TextDocument): boolean {
+  // Do not follow read-only documents such as git:.
+  return document.languageId === 'markdown' && (document.uri.scheme === 'file' || document.uri.scheme === 'untitled');
+}
+
+function targetOf(selection: vscode.Selection, highlight: boolean): RevealTarget {
+  return { start: selection.start.line, end: selection.end.line, highlight };
+}
+
+function readSettings(): PreviewSettingsMessage {
+  const c = vscode.workspace.getConfiguration('bokuchi');
+  return {
+    theme: c.get('theme', 'auto'),
+    zoom: c.get('zoom', 1),
+    fontFamily: c.get('fontFamily', ''),
+    tableLayout: c.get('tableLayout', 'auto-wrap'),
+    enableKatex: c.get('enableKatex', true),
+    enableMermaid: c.get('enableMermaid', true),
+    enablePlantUml: c.get('enablePlantUml', true),
+    enableEmoji: c.get('enableEmoji', true),
+    variables: c.get('variables', {}),
+    language: vscode.env.language,
+  };
+}
+
+/** A preview that follows the text editor. Only one is open at a time. */
+export class PreviewPanel {
+  private readonly disposables: vscode.Disposable[] = [];
+  private ready = false;
+  private updateTimer: NodeJS.Timeout | undefined;
+  /** Reveal target that arrived before the webview was ready. */
+  private pendingReveal: RevealTarget | undefined;
+  /** Used by the editor tests. */
+  lastRevealed: { uri: string; line: number } | undefined;
+
+  static async create(
+    context: vscode.ExtensionContext,
+    panel: vscode.WebviewPanel,
+    document: vscode.TextDocument,
+    reveal: RevealTarget | undefined,
+    onDispose: () => void,
+  ): Promise<PreviewPanel> {
+    const root = vscode.Uri.joinPath(context.extensionUri, 'webview');
+    panel.webview.options = { enableScripts: true, localResourceRoots: [root] };
+    const preview = new PreviewPanel(panel, document, reveal, onDispose);
+    panel.webview.html = await buildHtml(panel.webview, root);
+    return preview;
+  }
+
+  private constructor(
+    readonly panel: vscode.WebviewPanel,
+    private document: vscode.TextDocument,
+    reveal: RevealTarget | undefined,
+    onDispose: () => void,
+  ) {
+    this.pendingReveal = reveal;
+    this.updateTitle();
+    this.disposables.push(
+      panel.onDidDispose(() => {
+        clearTimeout(this.updateTimer);
+        for (const d of this.disposables) d.dispose();
+        onDispose();
+      }),
+      panel.webview.onDidReceiveMessage((message: ToHost) => this.onMessage(message)),
+      vscode.window.onDidChangeActiveTextEditor((editor) => {
+        if (editor) this.follow(editor);
+      }),
+      vscode.window.onDidChangeTextEditorSelection((event) => this.onSelection(event)),
+      vscode.workspace.onDidChangeTextDocument((event) => {
+        if (event.document === this.document && event.contentChanges.length > 0) this.scheduleUpdate();
+      }),
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (event.affectsConfiguration('bokuchi')) this.post({ type: 'settings', settings: readSettings() });
+      }),
+    );
+  }
+
+  get uri(): vscode.Uri {
+    return this.document.uri;
+  }
+
+  /** Switches the document. For the same document, only applies `reveal`. */
+  show(document: vscode.TextDocument, reveal?: RevealTarget): void {
+    if (document.uri.toString() !== this.document.uri.toString() || document !== this.document) {
+      this.document = document;
+      this.updateTitle();
+      this.sendDocument(reveal);
+    } else if (reveal) {
+      this.sendReveal(reveal);
+    }
+  }
+
+  private follow(editor: vscode.TextEditor): void {
+    if (!isMarkdown(editor.document)) return;
+    if (editor.document.uri.toString() === this.document.uri.toString()) return;
+    // A requested line arrives later as a selection event. Start from the current cursor position.
+    this.show(editor.document, targetOf(editor.selection, false));
+  }
+
+  private onSelection(event: vscode.TextEditorSelectionChangeEvent): void {
+    if (event.textEditor.document !== this.document) return;
+    switch (event.kind) {
+      case vscode.TextEditorSelectionChangeKind.Command:
+        // Links, Quick Open, search results and so on.
+        this.sendReveal(targetOf(event.selections[0], true));
+        return;
+      case undefined:
+        // The previous cursor position was restored.
+        this.sendReveal(targetOf(event.selections[0], false));
+        return;
+      default:
+        // Ignore keyboard and mouse moves so the preview does not jump while editing.
+        return;
+    }
+  }
+
+  private updateTitle(): void {
+    this.panel.title = `Bokuchi: ${this.document.uri.path.split('/').pop() ?? ''}`;
+  }
+
+  private scheduleUpdate(): void {
+    clearTimeout(this.updateTimer);
+    this.updateTimer = setTimeout(() => this.sendDocument(), UPDATE_DELAY_MS);
+  }
+
+  private sendDocument(reveal?: RevealTarget): void {
+    clearTimeout(this.updateTimer);
+    this.updateTimer = undefined;
+    if (!this.ready) {
+      this.pendingReveal = reveal ?? this.pendingReveal;
+      return;
+    }
+    const { uri } = this.document;
+    this.post({ type: 'document', uri: uri.toString(), path: uri.path, content: this.document.getText(), reveal });
+  }
+
+  private sendReveal(reveal: RevealTarget): void {
+    if (!this.ready) {
+      this.pendingReveal = reveal;
+      return;
+    }
+    // Send pending changes first so that line numbers refer to the same content.
+    if (this.updateTimer) this.sendDocument(reveal);
+    else this.post({ type: 'reveal', uri: this.document.uri.toString(), reveal });
+  }
+
+  private post(message: ToWebview): void {
+    if (this.ready) void this.panel.webview.postMessage(message);
+  }
+
+  private onMessage(message: ToHost): void {
+    switch (message.type) {
+      case 'ready': {
+        this.ready = true;
+        this.post({ type: 'settings', settings: readSettings() });
+        const reveal = this.pendingReveal;
+        this.pendingReveal = undefined;
+        this.sendDocument(reveal);
+        return;
+      }
+      case 'revealed':
+        this.lastRevealed = { uri: message.uri, line: message.line };
+        return;
+      case 'request':
+        this.handle(message.request).then(
+          (value) => this.post({ type: 'response', id: message.id, ok: true, value }),
+          (error: unknown) => this.post({ type: 'response', id: message.id, ok: false, error: String(error) }),
+        );
+        return;
+    }
+  }
+
+  private async handle(request: HostRequest): Promise<unknown> {
+    switch (request.method) {
+      case 'readImage': {
+        const { uri } = this.document;
+        if (uri.scheme !== 'file') throw new Error('Images are not available in unsaved files');
+        const roots = [vscode.Uri.joinPath(uri, '..').path];
+        const folder = vscode.workspace.getWorkspaceFolder(uri);
+        if (folder) roots.push(folder.uri.path);
+        const allowed = resolveAllowedImage(request.path, roots, process.platform === 'win32');
+        if (!allowed) throw new Error(`Image path is not allowed: ${request.path}`);
+        return vscode.workspace.fs.readFile(uri.with({ path: allowed }));
+      }
+      case 'openExternal': {
+        const url = vscode.Uri.parse(request.url, true);
+        if (!['http', 'https', 'mailto'].includes(url.scheme)) throw new Error(`URL is not allowed: ${request.url}`);
+        return vscode.env.openExternal(url);
+      }
+      case 'writeClipboard':
+        return vscode.env.clipboard.writeText(request.text);
+      default:
+        throw new Error('Unsupported request');
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "name": "bokuchi-vscode",
+  "displayName": "Bokuchi Preview",
+  "description": "%description%",
+  "version": "0.1.0",
+  "publisher": "kassyi",
+  "license": "MIT",
+  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/kassyi/bokuchi-vscode" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other"],
+  "type": "module",
+  "main": "./extension.js",
+  "l10n": "./l10n",
+  "activationEvents": ["onWebviewPanel:bokuchi.preview"],
+  "contributes": {
+    "commands": [
+      { "command": "bokuchi.openToSide", "title": "%command.openToSide%", "category": "Bokuchi", "icon": "$(book)" },
+      { "command": "bokuchi.open", "title": "%command.open%", "category": "Bokuchi" },
+      { "command": "bokuchi.showSource", "title": "%command.showSource%", "category": "Bokuchi", "icon": "$(go-to-file)" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "bokuchi.openToSide", "alt": "bokuchi.open", "when": "editorLangId == markdown && !isInDiffEditor", "group": "navigation" },
+        { "command": "bokuchi.showSource", "when": "activeWebviewPanelId == 'bokuchi.preview'", "group": "navigation" }
+      ],
+      "commandPalette": [
+        { "command": "bokuchi.openToSide", "when": "editorLangId == markdown" },
+        { "command": "bokuchi.open", "when": "editorLangId == markdown" },
+        { "command": "bokuchi.showSource", "when": "activeWebviewPanelId == 'bokuchi.preview'" }
+      ]
+    },
+    "configuration": {
+      "title": "Bokuchi",
+      "properties": {
+        "bokuchi.theme": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "default", "dark", "pastel", "vivid", "dawn", "twilight", "silk", "ink", "darcula"],
+          "description": "%config.theme%"
+        },
+        "bokuchi.zoom": { "type": "number", "default": 1, "minimum": 0.5, "maximum": 3, "description": "%config.zoom%" },
+        "bokuchi.fontFamily": { "type": "string", "default": "", "description": "%config.fontFamily%" },
+        "bokuchi.tableLayout": { "type": "string", "default": "auto-wrap", "enum": ["equal", "auto-wrap", "auto-scroll"], "description": "%config.tableLayout%" },
+        "bokuchi.enableKatex": { "type": "boolean", "default": true, "description": "%config.enableKatex%" },
+        "bokuchi.enableMermaid": { "type": "boolean", "default": true, "description": "%config.enableMermaid%" },
+        "bokuchi.enablePlantUml": { "type": "boolean", "default": true, "description": "%config.enablePlantUml%" },
+        "bokuchi.enableEmoji": { "type": "boolean", "default": true, "description": "%config.enableEmoji%" },
+        "bokuchi.variables": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": { "type": "string" },
+          "description": "%config.variables%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build:webview": "vite build -c vite.config.mts",
+    "build:extension": "vite build -c vite.extension.config.mts",
+    "build": "npm run typecheck && npm run build:webview && npm run build:extension",
+    "test:unit": "vitest run -c vitest.config.mts",
+    "test:webview": "node test/webview/run.ts",
+    "test:editor": "node test/editor/run.ts",
+    "check:scope": "node scripts/check-scope.ts",
+    "package": "node scripts/package.ts",
+    "update": "node scripts/update.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^3.0.0",
+    "playwright-core": "^1.50.0"
+  }
+}

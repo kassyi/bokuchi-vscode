@@ -1,0 +1,38 @@
+# Bokuchi Preview
+
+An unofficial extension that shows the [Bokuchi](https://github.com/Bokuchi-Editor/bokuchi) Markdown preview in a VS Code or Antigravity tab. It supports KaTeX, Mermaid, PlantUML and GitHub Alerts.
+
+![Preview highlighting a table row](https://raw.githubusercontent.com/kassyi/bokuchi-vscode/main/vscode/docs/images/reveal-table-row.png)
+
+## Usage
+
+1. Open a Markdown file and press the book icon at the top right. Bokuchi opens to the side. Hold Alt while clicking to open it in the same place.
+2. Leave it open, and it follows the Markdown file shown in the text editor.
+3. Click a link such as `a.md:50`, and Bokuchi also jumps to line 50 and highlights it.
+
+Edit in the text editor. Editing in the preview, Marp and export are not supported yet.
+
+The preview follows the light or dark theme of VS Code. Settings are under `bokuchi.*`.
+
+## Development
+
+```sh
+npm ci                # in the repository root
+cd vscode
+npm ci
+npm run build         # writes to dist/vscode/
+npm run test:unit
+npm run test:webview  # contract tests in a browser
+npm run package       # creates dist/bokuchi-vscode.vsix
+npm run test:editor   # launches the real editors (run package first)
+```
+
+To bring in upstream updates, run this in the repository root:
+
+```sh
+npm --prefix vscode run update
+```
+
+It moves `main` and installs the extension only when the merge, build and tests all pass. It never pushes.
+
+See [DESIGN.md](https://github.com/kassyi/bokuchi-vscode/blob/main/vscode/DESIGN.md) for the design.

@@ -1,0 +1,41 @@
+/** Messages between the extension host and the webview. */
+
+export interface PreviewSettingsMessage {
+  theme: string;
+  zoom: number;
+  fontFamily: string;
+  tableLayout: 'equal' | 'auto-wrap' | 'auto-scroll';
+  enableKatex: boolean;
+  enableMermaid: boolean;
+  enablePlantUml: boolean;
+  enableEmoji: boolean;
+  variables: Record<string, string>;
+  /** Display language of VS Code (`ja`, `zh-cn`, ...). */
+  language: string;
+}
+
+/** Lines to reveal. 0-based, and `end` is inclusive. */
+export interface RevealTarget {
+  start: number;
+  end: number;
+  /** True for a path:line jump, false when only following a restored cursor position. */
+  highlight: boolean;
+}
+
+export type ToWebview =
+  | { type: 'document'; uri: string; path: string; content: string; reveal?: RevealTarget }
+  | { type: 'settings'; settings: PreviewSettingsMessage }
+  | { type: 'reveal'; uri: string; reveal: RevealTarget }
+  | { type: 'response'; id: number; ok: true; value?: unknown }
+  | { type: 'response'; id: number; ok: false; error: string };
+
+export type HostRequest =
+  | { method: 'readImage'; path: string }
+  | { method: 'openExternal'; url: string }
+  | { method: 'writeClipboard'; text: string };
+
+export type ToHost =
+  | { type: 'ready' }
+  /** A reveal finished. `line` is the first line of the block that was revealed (0-based). */
+  | { type: 'revealed'; uri: string; line: number }
+  | { type: 'request'; id: number; request: HostRequest };

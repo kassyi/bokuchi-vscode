@@ -1,0 +1,30 @@
+/* Undo the padding that VS Code adds to body. */
+body {
+  padding: 0;
+}
+
+/* Editing is not implemented, so prevent changes that would not be saved. */
+.markdown-preview .markdown-checkbox {
+  pointer-events: none;
+}
+
+.bk-reveal {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  pointer-events: none;
+  border-left: 3px solid var(--vscode-focusBorder, #0078d4);
+  background: var(--vscode-editor-findMatchHighlightBackground, rgba(255, 200, 0, 0.3));
+  animation: bk-reveal 2.5s ease-out forwards;
+}
+
+@keyframes bk-reveal {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

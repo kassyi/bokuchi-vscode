@@ -1,0 +1,217 @@
+# Bokuchi for VS Code 設計
+
+[English](DESIGN.md)
+
+Bokuchi のプレビューを、VS Code / Antigravity のタブ内で動かす拡張機能です。
+
+決めたことは 3 つです。
+
+1. **アップストリームのファイルは変更しない。** 新しいファイルの追加だけを許可し、CI と更新コマンドで確認する（例外は `.gitignore`）。
+2. **使うのはプレビュー部分だけ。** 編集・保存・Undo は VS Code に任せる。
+3. **VS Code 標準の Markdown プレビューと同じ使い方にする。** テキストエディターの右上のボタンで開き、以後はテキストエディターに追従する。
+
+## 1. 全体像
+
+```mermaid
+flowchart LR
+  LINK["path:line のリンク"] -->|VS Code が開く| TEXT
+  subgraph IDE["VS Code / Antigravity"]
+    TEXT["テキストエディター<br/>編集・保存・Undo"]
+    PANEL["vscode/extension<br/>previewPanel"]
+    subgraph TAB["Bokuchi タブ（Webview）"]
+      MAIN["vscode/webview<br/>shim・行番号・ハイライト"]
+      PREVIEW["src/ の Preview.tsx<br/>無変更で利用"]
+    end
+  end
+  TEXT -->|本文・表示中のファイル・行| PANEL
+  PANEL -->|postMessage| MAIN
+  MAIN -->|マウント| PREVIEW
+```
+
+`App.tsx`、Monaco Editor、タブバーは使いません。
+
+## 2. アップストリームとの接続
+
+`src/` は書き換えず、ビルド時に 2 か所だけ差し替えます。
+
+```mermaid
+flowchart LR
+  UP["src/<br/>無変更"] --> VITE{"Vite ビルド"}
+  SHIM["shims/<br/>@tauri-apps/* の代替"] -->|差し替え 1| VITE
+  WRAP["webview/parseMarkdown.ts<br/>行番号を付けるラッパー"] -->|差し替え 2| VITE
+  VITE -->|成功| OUT["dist/vscode/"]
+  VITE -->|差し替え先が消えた| ERR["ビルドエラーで検出"]
+```
+
+| Tauri の呼び出し | VS Code での代替 |
+| :--- | :--- |
+| 変数展開 `process_markdown` | TypeScript で同じ処理を実装 |
+| 画像の読み込み `readFile` | `workspace.fs`（ワークスペースとドキュメントのフォルダー内だけ許可） |
+| 外部リンク `openUrl` | `env.openExternal` |
+| クリップボード | `env.clipboard` |
+
+ここにない呼び出しは例外にします。
+
+## 3. `path:line` での移動
+
+行への移動は VS Code に任せ、Bokuchi はその結果に追従します。
+
+```mermaid
+sequenceDiagram
+  actor User as ユーザー
+  participant Text as テキストエディター
+  participant P as previewPanel
+  participant B as Bokuchi タブ
+  User->>Text: a.md を開く
+  User->>P: 右上のボタンを押す
+  P->>B: 横に開き、本文とカーソル行を渡す
+  User->>Text: b.md:80 をクリック
+  Text->>P: b.md がアクティブになった
+  P->>B: b.md の本文
+  Text->>P: 選択イベント（80 行目）
+  P->>B: 80 行目へ移動
+  B->>B: 描画を待ち、スクロールしてハイライト
+```
+
+どの操作に追従するかは、選択イベントの `kind` で決めます。
+
+| `kind` | 主な操作 | 動作 |
+| :--- | :--- | :--- |
+| `Command` | リンク、Quick Open、検索結果 | 移動してハイライト |
+| `undefined` | 以前のカーソル位置の復元 | 移動だけ |
+| `Keyboard` / `Mouse` | 通常の編集とクリック | 何もしない |
+
+- Bokuchi は 1 枚だけ開きます。ウィンドウを再読み込みすると復元されます。
+- `file:` と `untitled:` の Markdown だけに追従し、差分の比較元などは無視します。
+- 移動後 3 秒間は、図や画像の描画で高さが変わっても位置を補正します。スクロールなどの操作をすると補正をやめます。
+- テキストエディターのカーソルがすでにその行にあると、同じリンクをもう一度クリックしても選択イベントが発火しないため、Bokuchi は動きません。
+
+## 4. 行番号とプレビューの対応付け
+
+Bokuchi は描画前に変数や数式を置き換えるので、途中で行がずれます。元の行番号を計算し、HTML に埋め込みます。
+
+```mermaid
+flowchart LR
+  RAW["元の Markdown<br/>50 行目: ## 設定"] --> PRE["前処理<br/>変数展開・数式"]
+  PRE --> SHIFT["行がずれる<br/>54 行目: ## 設定"]
+  RAW --> MAP["lineMap<br/>差分で対応表を作る<br/>54 → 50"]
+  SHIFT --> MAP
+  SHIFT --> PARSE["src/ の parseMarkdown"]
+  MAP --> ATTR["ラッパーが属性を付ける"]
+  PARSE --> ATTR
+  ATTR --> HTML["h2 に元の行番号<br/>50 を付ける"]
+```
+
+- 対応表は、両側に 1 回だけ現れる行を基準に作ります。変数や数式で一部だけ変わった行は、前後の共通部分から対応付けます。
+- marked がブロックを描画する順番を再現し、1 つずつ照合します。一致しなくなったら、以降のブロックには番号を付けません。
+- 番号のない行（`:::shake`、生の HTML、GitHub Alerts の先頭行）を指定すると、直前のブロックに移動します。
+- コードブロックと表は、ブロック内の該当行だけをハイライトします。
+
+### プレビュー内の `path:line` リンク（未実装）
+
+`[text](src/foo.ts:42)` をクリックすると、VS Code で 42 行目を開きます。アップストリームは相対リンクを無視するため、親要素で先にクリックを受け取ります。`foo.ts:42` のようにフォルダーを含まないリンクはサニタイズで `href` が消えるので、事前に `data-*` 属性へ移します。
+
+## 5. 本文の同期
+
+```mermaid
+sequenceDiagram
+  participant AI as Claude Code や他のエディター
+  participant D as TextDocument
+  participant P as previewPanel
+  participant B as Bokuchi タブ
+  AI->>D: ファイルを変更
+  D->>P: 変更イベント
+  Note over P: 150 ms まとめる
+  P->>B: 本文
+  B->>B: 再描画
+```
+
+同期は一方向です。プレビュー上のチェックボックスと表の編集は未実装なので、操作できないようにしています。実装するときは、変更範囲だけを `WorkspaceEdit` で反映し、改行コードを維持します。
+
+CSP の `script-src` は拡張機能のファイルだけを許可します。`style-src` には `'unsafe-inline'` が必要です。Marp はインラインスクリプトがブロックされるので、現在は無効にしています。
+
+## 6. アップストリームへの追従
+
+```sh
+npm --prefix vscode run update
+```
+
+```mermaid
+flowchart LR
+  U["upstream/main"] -->|merge| W["一時的な worktree"]
+  W --> C1{"変更範囲の確認<br/>ビルド"}
+  C1 -->|成功| C2{"ユニットテスト<br/>契約テスト<br/>エディターテスト"}
+  C2 -->|成功| M["main に反映"]
+  M --> I["両エディターに<br/>インストール"]
+  C1 -->|失敗| NG["main は変更しない<br/>worktree を残して中止"]
+  C2 -->|失敗| NG
+```
+
+- push はしません。`--no-install` でインストールを、`--skip-editor` でエディターテストを省けます。
+- **契約テスト**: 全種類のブロックを本番と同じ CSP のブラウザーで描画し、図、数式、行番号、全行への移動、CSP 違反 0 件を確認します。
+- **エディターテスト**: 実際の VS Code と Antigravity で §3 の動作を確認します。
+- **CI**: push と PR のほか、週 1 回アップストリームを merge した状態で確認します（結果は push しません）。
+- `src/` の変更が必要になったら、アップストリームに PR を送ります。最初の候補は `parseMarkdown` への行番号出力オプションの追加です。
+
+## 7. `bokuchi-markdown-opener` からの移行
+
+`bokuchi-markdown-opener` は `.md` のテキストタブを捕捉して外部アプリに渡すため、併用できません。アンインストールし、`workbench.editorAssociations` に `"*.md": "bokuchiOpener.markdown"` があれば削除します。`implementation_plan.md` などの Antigravity 専用の割り当ては残します。
+
+## 8. 実装の順序
+
+1 と 2 は実装済みです。
+
+```mermaid
+flowchart LR
+  S1["1. 表示<br/>描画・同期・画像・CI"] --> S2["2. 行移動<br/>追従・ハイライト<br/>更新コマンド"]
+  S2 --> S3["3. 編集とリンク<br/>チェックボックス・表<br/>アウトライン"]
+  S3 --> S4["4. 追加機能<br/>Marp・HTML 出力"]
+```
+
+## 付録 A. ファイル構成
+
+```text
+vscode/
+  package.json            拡張機能のマニフェスト
+  package.nls*.json       マニフェストの文言（英語、日本語）
+  l10n/                   メッセージの文言（日本語）
+  vite.config.mts         Webview のビルドと差し替えの定義
+  vite.extension.config.mts
+  extension/              Extension Host 側
+    extension.ts          コマンド、ウィンドウ再読み込み時の復元
+    previewPanel.ts       テキストエディターへの追従
+    imagePath.ts          画像パスの検証
+  webview/                Webview 側
+    main.tsx              Preview.tsx のマウント
+    upstream.ts           src/ からの import を集約
+    parseMarkdown.ts      行番号を付けるラッパー
+    lineMap.ts            行の対応表
+    reveal.ts             スクロールとハイライト
+    variables.ts          変数展開
+    shims/                @tauri-apps/* の代替
+  shared/                 postMessage の型、CSP
+  scripts/                更新、パッケージ、変更範囲の確認
+  test/                   unit / webview（契約テスト）/ editor
+.github/workflows/vscode-extension.yml
+```
+
+## 付録 B. 検証結果
+
+2026-12-29、基準は `ef5c9c1`、VS Code 1.151.1、Antigravity IDE 1.107.0 です。
+
+| 確認内容 | 結果 |
+| :--- | :--- |
+| ユニットテスト | 47 件成功 |
+| 契約テスト | 34 行すべてに移動、CSP 違反 0 件 |
+| エディターテスト | 両エディターとも 9 件すべて成功 |
+| 8〜10 月のアップストリーム 3 版への適用（試作版） | ビルド成功。タスクリスト項目だけ行番号が消える |
+
+未検証:
+
+- Claude Code のチャットからの実クリック（同じ API の呼び出し順で代用）
+- ターミナルのリンク、検索結果からの移動
+- Remote SSH / WSL
+
+### 検討して採用しなかった方式
+
+`.md` を最初から Bokuchi で開く方式（custom editor）は、VS Code が行番号を渡さないため採用しませんでした。テキストエディターから自動で切り替える方式も試作しましたが、テキストエディターが一瞬表示されます。
