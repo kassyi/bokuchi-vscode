@@ -90,12 +90,25 @@ if (!flags.has('--skip-editor')) step('Editor tests', 'test:editor');
 
 // The tests take minutes, and the repository may have changed in the meantime.
 if (!onMain()) abort('The repository is no longer on the main branch.');
+// Copy the package before main moves. Running the update again afterwards would stop at "Already up to date".
+let vsix = path.join(repo, 'dist/bokuchi-vscode.new.vsix');
+try {
+  fs.mkdirSync(path.dirname(vsix), { recursive: true });
+  fs.copyFileSync(path.join(tree, 'dist/bokuchi-vscode.vsix'), vsix);
+} catch (error) {
+  abort(`The package could not be copied: ${error}.`);
+}
 if (spawnSync('git', ['merge', '--ff-only', git(tree, 'rev-parse', 'HEAD')], { cwd: repo, stdio: 'inherit' }).status !== 0) {
+  fs.rmSync(vsix, { force: true });
   abort('main could not be moved to the tested commit.');
 }
-const vsix = path.join(repo, 'dist/bokuchi-vscode.vsix');
-fs.mkdirSync(path.dirname(vsix), { recursive: true });
-fs.copyFileSync(path.join(tree, 'dist/bokuchi-vscode.vsix'), vsix);
+try {
+  const target = path.join(repo, 'dist/bokuchi-vscode.vsix');
+  fs.renameSync(vsix, target);
+  vsix = target;
+} catch {
+  console.warn(`Could not replace the previous package. The new one is ${vsix}`);
+}
 console.log('\nmain is up to date (not pushed).');
 try {
   git(repo, 'worktree', 'remove', '--force', tree);
@@ -109,7 +122,6 @@ for (const editor of editors) {
   if (code === 0) {
     console.log(`Installed into ${editor.name}. Reload its open windows.`);
   } else {
-    // Running the update again would stop at "Already up to date".
     console.error(`Could not install into ${editor.name} (exit code ${code}). To try again:\n  ${editor.name} --install-extension "${vsix}" --force`);
     process.exitCode = 1;
   }

@@ -24,7 +24,7 @@ function isExecutable(file: string): boolean {
   }
 }
 
-/** Runs a CLI and returns its exit code, or -1 on timeout. */
+/** Runs a CLI and returns its exit code, or -1 when it does not start or times out. */
 export function runEditor(editor: Editor, args: string[], env: Record<string, string> = {}, timeout = 120_000): Promise<number> {
   const windows = process.platform === 'win32';
   // A .cmd file only starts through cmd.exe, so quote every argument.
@@ -38,9 +38,11 @@ export function runEditor(editor: Editor, args: string[], env: Record<string, st
       else child.kill();
       resolve(-1);
     }, timeout);
-    child.on('exit', (code) => {
+    const finish = (code: number | null) => {
       clearTimeout(timer);
       resolve(code ?? -1);
-    });
+    };
+    child.on('exit', finish);
+    child.on('error', () => finish(-1));
   });
 }
