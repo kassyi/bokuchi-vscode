@@ -47,6 +47,9 @@ jobs:
       - name: Check changed files
         run: node vscode/scripts/check-scope.ts
 
+      - name: Check the registry of the lockfile
+        run: node vscode/scripts/check-lockfile.ts
+
       - name: Install dependencies
         run: npm ci && npm --prefix vscode ci
 

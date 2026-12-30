@@ -69,6 +69,7 @@
     "test:webview": "node test/webview/run.ts",
     "test:editor": "node test/editor/run.ts",
     "check:scope": "node scripts/check-scope.ts",
+    "check:lockfile": "node scripts/check-lockfile.ts",
     "package": "node scripts/package.ts",
     "update": "node scripts/update.ts"
   },
