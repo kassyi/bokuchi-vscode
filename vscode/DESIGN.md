@@ -99,6 +99,7 @@ The `kind` of the selection event decides what to follow.
 - a new group with only that file, next to one of the above. A column that was already there does not count
 
 - The tab closes as soon as the link has selected its line. A link without a line sends nothing more, so its tab closes 250 ms after the text editor has appeared. Files with unsaved changes and pinned tabs are never closed.
+- A line can also come after the tab has closed, most often for the first link after a start. No event reports it, but the selection is still set on the `TextEditor` object, so Bokuchi reads it from there for 3 seconds.
 - Before the tab closes, the cursor goes back to line 1. VS Code restores it the next time, and a link to the line where it already is would fire no selection event.
 - Column 1 is always in the main window. Unless it has a chat, files there stay, and the preview only follows them.
 - With the tab closed, no document event reports a change, so a file watcher loads the file again.

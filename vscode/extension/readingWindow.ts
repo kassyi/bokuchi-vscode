@@ -5,6 +5,8 @@ import { catchChatLinks, isMarkdownFile } from './chatLinks';
 const CHAT_VIEW_TYPE = 'claudeVSCodePanel';
 /** A link opens the file first and selects the line afterwards. Without a line nothing follows, so stop waiting after this time. */
 const SELECTION_DELAY_MS = 250;
+/** How long a line that comes after that still counts. The first link after a start can be this slow. */
+const LATE_SELECTION_MS = 3000;
 
 /** How long a column counts as new. A link that opens beside a chat creates the column just before the tab. */
 const NEW_COLUMN_MS = 1500;
@@ -194,6 +196,7 @@ export class ReadingWindow implements vscode.Disposable {
         return;
       }
       const editors = misplacedEditors();
+      const hasLine = editors.some((editor) => editor.selection.start.line > 0);
       for (const editor of editors) {
         if (isLast()) this.show(editor.document, editor);
         // VS Code restores the cursor the next time. If it were already on the requested line, no event would report the link.
@@ -206,6 +209,15 @@ export class ReadingWindow implements vscode.Disposable {
       // Close the tabs last. Bringing the preview to the front afterwards could cover a file that the next link has just opened.
       this.panel.reveal(this.panel.viewColumn);
       await this.whileClosing(() => vscode.window.tabGroups.close(tabs, true));
+      // The selection can still be set on the object of a closed text editor, and no event reports it.
+      const late = () => editors.find((editor) => editor.selection.start.line > 0);
+      if (!hasLine) for (const end = Date.now() + LATE_SELECTION_MS; !late() && isLast() && !this.disposed && Date.now() < end; ) await sleep(20);
+      const link = hasLine ? undefined : late();
+      if (link && isLast() && !this.disposed) {
+        // The preview may have loaded the file again since the tab was closed.
+        const latest = await vscode.workspace.openTextDocument(uri);
+        if (isLast() && !this.disposed) this.show(latest, link);
+      }
       // If a tab could not be closed, follow its links again.
       for (const editor of editors) if (vscode.window.visibleTextEditors.includes(editor)) this.parked.delete(editor);
     } catch (error) {

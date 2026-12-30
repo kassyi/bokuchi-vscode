@@ -113,6 +113,13 @@ exports.run = async () => {
   await check('a link without a line starts at the top', async () => {
     await vscode.window.showTextDocument(b, { viewColumn: chats[0].viewColumn });
   }, () => read(b, 1, 4)() && !api.state().target?.highlight);
+  for (const [ms, line] of [[300, 41], [1500, 21]]) {
+    await check(`a line selected ${ms} ms after the file appeared is not lost`, async () => {
+      const editor = await vscode.window.showTextDocument(b, { viewColumn: chats[0].viewColumn });
+      await sleep(ms);
+      editor.selection = new vscode.Selection(range(line).start, range(line).end);
+    }, () => read(b, line, 4)());
+  }
   await check('a change on disk is shown although no tab is open', async () => {
     await claudeIn(reopened, 1, chats[0].viewColumn);
     if (!(await until(read(reopened, 1, 4)))) throw new Error('the file did not open');
