@@ -8,7 +8,8 @@ An unofficial fork of [Bokuchi](https://github.com/Bokuchi-Editor/bokuchi) that 
 </picture>
 
 - **Opens next to your text:** The book icon at the top right of a Markdown file opens the preview to the left of the text editor, in the same window.
-- **Follows links to a line:** Opening `a.md:50` also scrolls the preview to line 50 and highlights it.
+- **Follows links to a line:** Opening `a.md:50` also scrolls the preview to line 50 and highlights it. A link to a range such as `a.md:50-60` highlights all of its lines.
+- **Has a reading window:** With many Claude Code chats side by side, Markdown files opened from a chat can go to a window of their own. See [Reading window](../vscode/README.md#reading-window).
 - **Follows your theme:** The preview uses the light or dark theme of VS Code.
 
 Editing in the preview, Marp and export are not supported yet.
