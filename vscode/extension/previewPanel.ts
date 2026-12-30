@@ -172,8 +172,9 @@ export class PreviewPanel {
   }
 
   /** Moves the preview to where the text editor is now, for example after a reload. */
-  private scrollToEditor(): void {
-    const editor = vscode.window.visibleTextEditors.find((e) => e.document === this.document && !this.parked.has(e));
+  private scrollToEditor(preferred = vscode.window.activeTextEditor): void {
+    // The file can be open in several groups, each at another line.
+    const editor = [preferred, ...vscode.window.visibleTextEditors].find((e) => e?.document === this.document && !this.parked.has(e));
     const line = editor && topOf(editor);
     if (line !== undefined) this.sendScroll(line);
   }
@@ -221,7 +222,7 @@ export class PreviewPanel {
         // The previous cursor position was restored.
         this.moves++;
         this.sendReveal(targetOf(event.selections[0], false));
-        this.scrollToEditor();
+        this.scrollToEditor(event.textEditor);
         return;
       default:
         // Ignore keyboard and mouse moves so the preview does not jump while editing.

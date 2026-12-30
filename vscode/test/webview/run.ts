@@ -294,6 +294,26 @@ try {
       },
       [line, target] as const,
     );
+  const missing: string[] = [];
+  // The preview reports its scrolling although the text editor has never sent a position, as when that direction is off.
+  await page.mouse.move(400, 300);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(500);
+  if ((await scrolled()).length === 0) missing.push('the preview does not report its scrolling before the first scroll of the text editor');
+
+  // One code line that wraps must not move the lines after it, and neither must an empty last line.
+  const wrapping = ['# top', '', '```', 'word '.repeat(400), ...Array.from({ length: 30 }, (_, i) => `code @${i + 5};`), '', '```', '', ...Array.from({ length: 60 }, (_, i) => `after @${i + 38};\n`)].join('\n');
+  await send({ type: 'document', uri: 'file:///f.md', path: '/f.md', content: wrapping });
+  await page.waitForFunction(() => document.querySelector('.markdown-preview')!.textContent!.includes('after @97;'), null, { timeout: 15_000 });
+  for (const line of [4, 10, 33, 37]) {
+    const y = await distance(line, 'file:///f.md');
+    if (!(y > -10 && y < 30)) missing.push(`wrapped code, line ${line + 1}: ${y}`);
+  }
+  await send({ type: 'document', uri: long, path: '/e.md', content: body });
+  await page.waitForFunction(() => document.querySelector('.markdown-preview')!.textContent!.includes('more 59'), null, { timeout: 15_000 });
+  await page.waitForFunction(() => document.querySelectorAll('.mermaid-diagram svg, .plantuml-diagram svg').length >= 2, null, { timeout: 15_000 });
+  assert.deepEqual(missing, [], 'scroll sync');
+
   const before = (await scrolled()).length;
   const off: string[] = [];
   // Line 1 is at the very top, above the padding of the page.
@@ -329,6 +349,31 @@ try {
   assert.equal(reported.uri, long);
   await distance(reported.line);
   assert.ok(Math.abs((await top()) - wheelTop) < 2, `both directions agree: ${wheelTop} ${await top()}`);
+
+  // A scroll between an edit and its rendering is reported again with the new line numbers.
+  const again = await page.evaluate(
+    async ([u, content]) => {
+      const lines = () => (window as any).posted.filter((m: any) => m.type === 'scrolled').map((m: any) => m.line) as number[];
+      const scroller = document.querySelector('.markdown-preview')!.parentElement!;
+      const run = () => document.querySelector<HTMLElement>('[data-src-run]')?.dataset.srcRun;
+      const old = run();
+      window.postMessage({ type: 'document', uri: u, path: '/e.md', content }, '*');
+      await new Promise((r) => setTimeout(r));
+      scroller.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+      scroller.scrollTop -= 40;
+      scroller.dispatchEvent(new Event('scroll'));
+      const early = run() === old ? lines().at(-1)! : NaN;
+      for (const until = Date.now() + 10_000; run() === old && Date.now() < until; ) await new Promise((r) => setTimeout(r, 10));
+      await new Promise((r) => setTimeout(r, 300));
+      return { early, late: lines().at(-1)! };
+    },
+    [long, `${'new\n\n'.repeat(20)}${body}`] as const,
+  );
+  const shownLine = await page.evaluate(() => {
+    const scroller = document.querySelector('.markdown-preview')!.parentElement!.getBoundingClientRect().top;
+    return Math.max(...[...document.querySelectorAll('[data-src-line]')].filter((e) => e.getBoundingClientRect().top <= scroller + 1).map((e) => Number(e.getAttribute('data-src-line'))));
+  });
+  assert.ok(again.early > 0 && again.late >= shownLine - 1 && again.late < shownLine + 6, `scroll during an edit: ${JSON.stringify({ ...again, shownLine })}`);
 
   assert.deepEqual(problems, [], 'no CSP violations or exceptions');
   console.log(`Contract tests passed (${targets.length} lines revealed)`);

@@ -40,6 +40,28 @@ describe('ScrollGate', () => {
     clock.now += 200;
     expect(gate.accept(41)).toBe(true);
   });
+  it('accepts the user before the quiet time is over once the requested position has arrived', () => {
+    const { gate, clock } = setup();
+    gate.expect(40.6);
+    clock.now += 20;
+    expect(gate.accept(40)).toBe(false);
+    clock.now += 60;
+    expect(gate.accept(43)).toBe(true);
+    expect(gate.accept(46)).toBe(true);
+  });
+  it('ignores late steps while the preview keeps scrolling back and forth', () => {
+    const { gate, clock } = setup();
+    gate.expect(40);
+    clock.now += 16;
+    gate.expect(43);
+    clock.now += 16;
+    gate.expect(40.5);
+    expect(gate.accept(40)).toBe(false);
+    clock.now += 10;
+    expect(gate.accept(43)).toBe(false);
+    clock.now += 10;
+    expect(gate.accept(40)).toBe(false);
+  });
   it('accepts the first position of another file', () => {
     const { gate } = setup();
     gate.accept(5);

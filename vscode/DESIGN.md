@@ -95,7 +95,7 @@ The `kind` of the selection event decides what to follow.
 The top line of the text editor and of the preview stay the same, in both directions.
 
 - The preview leads from an input in it (wheel, press, key) until the text editor scrolls. Scrolling caused by the sync or by a new layout therefore never goes back to the text editor, and the webview needs no timer.
-- The text editor does not tell who scrolled it. For 200 ms after the preview or a link has moved it, its scroll events are ignored (`scrollGate.ts`). Outside that time, every event is sent at once, and the preview applies only the newest one in the next frame.
+- The text editor does not tell who scrolled it. For 200 ms after the preview or a link has moved it, its scroll events are ignored (`scrollGate.ts`). That ends early, 50 ms after the last request, once the text editor has reached the requested line. Outside that time, every event is sent at once, and the preview applies only the newest one in the next frame.
 - `scrollMap.ts` interpolates between the tops and bottoms of the blocks, the rows of tables and the lines of code. Positions are measured again only after the layout has changed.
 - While the text editor leads, the line stays at the top when an edit, a diagram or an image changes the layout.
 - A link still shows its line with some space above it. The two sides line up again with the next scroll.
@@ -246,7 +246,7 @@ vscode/
 
 | Check | Result |
 | :--- | :--- |
-| Unit tests | 140 passed |
+| Unit tests | 142 passed |
 | Contract tests | All 34 lines and the ranges between them revealed, no CSP violations |
 | Editor tests | 76 of 76 passed in both editors |
 | Scroll sync with 8,000 blocks | The preview moved within 34 ms (two frames) |
