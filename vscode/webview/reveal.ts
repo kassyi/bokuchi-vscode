@@ -75,8 +75,11 @@ function lineRange(code: Element, line: number): Range | undefined {
 
 /** Scrolls to a line once the content has been rendered. */
 export class Revealer {
-  private pending: { content: string; target: RevealTarget } | undefined;
+  /** `still` means that only the report is left to do, because something else decides the position. */
+  private pending: { content: string; target: RevealTarget; still?: boolean } | undefined;
   private stop: (() => void) | undefined;
+  /** Stops correcting the position, but keeps the highlight. */
+  private settle: (() => void) | undefined;
 
   constructor(
     private readonly root: HTMLElement,
@@ -94,13 +97,23 @@ export class Revealer {
 
   /** The content changed before a pending reveal was applied, so apply it to the new content. */
   update(content: string): void {
-    if (this.pending) this.request(content, this.pending.target);
+    if (!this.pending) return;
+    this.pending = content ? { ...this.pending, content } : undefined;
+    this.attempt();
   }
 
   /** Cancels a pending reveal, for example when the document changes. */
   cancel(): void {
     this.pending = undefined;
     this.stop?.();
+  }
+
+  /** The text editor scrolled, so it decides the position from now on. Returns false while a requested line waits to be shown. */
+  yieldPosition(): boolean {
+    if (this.pending?.target.highlight) return false;
+    if (this.pending) this.pending.still = true;
+    this.settle?.();
+    return true;
   }
 
   private attempt(): void {
@@ -111,9 +124,10 @@ export class Revealer {
     const rendered = preview.querySelector<HTMLElement>('[data-src-run]:last-child')?.dataset.srcRun;
     if (rendered === undefined || sourceOf(Number(rendered)) !== this.pending.content) return;
 
-    const { target } = this.pending;
+    const { target, still } = this.pending;
     this.pending = undefined;
-    this.move(scroller, preview, target);
+    if (still) this.onRevealed(Number(findBlock(preview, target.start)?.dataset.srcLine ?? 0));
+    else this.move(scroller, preview, target);
   }
 
   private move(scroller: HTMLElement, preview: HTMLElement, target: RevealTarget): void {
@@ -159,6 +173,7 @@ export class Revealer {
       for (const type of ['wheel', 'pointerdown', 'keydown']) window.removeEventListener(type, release, true);
     };
     for (const type of ['wheel', 'pointerdown', 'keydown']) window.addEventListener(type, release, true);
+    this.settle = release;
     this.stop = () => {
       release();
       clearTimeout(faded);

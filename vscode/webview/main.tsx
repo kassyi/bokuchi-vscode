@@ -6,6 +6,7 @@ import { ThemeProvider } from '@mui/material/styles';
 import type { PreviewSettingsMessage } from '../shared/protocol';
 import { onMessage, post, request, saveState } from './host';
 import { Revealer } from './reveal';
+import { ScrollSync } from './scrollSync';
 import {
   applyThemeToDocument,
   DEFAULT_PREVIEW_SETTINGS,
@@ -48,6 +49,7 @@ function App() {
       const loadedImages = [...rootRef.current!.querySelectorAll('img')].filter((img) => img.naturalWidth > 0).length;
       post({ type: 'revealed', uri: shown.uri, line, loadedImages });
     });
+    const sync = new ScrollSync(rootRef.current!, (line) => post({ type: 'scrolled', uri: shown.uri, line }));
     const unsubscribe = onMessage((message) => {
       switch (message.type) {
         case 'settings':
@@ -58,13 +60,23 @@ function App() {
             revealer.cancel();
             saveState({ uri: message.uri });
           }
+          sync.update(message.content, message.uri !== shown.uri);
           shown = { uri: message.uri, content: message.content };
           setDoc({ uri: message.uri, path: message.path, content: message.content });
-          if (message.reveal) revealer.request(message.content, message.reveal);
-          else revealer.update(message.content);
+          if (message.reveal) {
+            sync.release();
+            revealer.request(message.content, message.reveal);
+          } else {
+            revealer.update(message.content);
+          }
           return;
         case 'reveal':
-          if (message.uri === shown.uri) revealer.request(shown.content, message.reveal);
+          if (message.uri !== shown.uri) return;
+          sync.release();
+          revealer.request(shown.content, message.reveal);
+          return;
+        case 'scroll':
+          if (message.uri === shown.uri && revealer.yieldPosition()) sync.follow(message.line);
           return;
       }
     });

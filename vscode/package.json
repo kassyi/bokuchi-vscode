@@ -48,6 +48,8 @@
         "bokuchi.enableMermaid": { "type": "boolean", "default": true, "description": "%config.enableMermaid%" },
         "bokuchi.enablePlantUml": { "type": "boolean", "default": true, "description": "%config.enablePlantUml%" },
         "bokuchi.enableEmoji": { "type": "boolean", "default": true, "description": "%config.enableEmoji%" },
+        "bokuchi.scrollPreviewWithEditor": { "type": "boolean", "default": true, "description": "%config.scrollPreviewWithEditor%" },
+        "bokuchi.scrollEditorWithPreview": { "type": "boolean", "default": true, "description": "%config.scrollEditorWithPreview%" },
         "bokuchi.variables": {
           "type": "object",
           "default": {},

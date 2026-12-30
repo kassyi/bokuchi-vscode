@@ -13,6 +13,8 @@
   "config.enableMermaid": "Mermaid の図を描画する。",
   "config.enablePlantUml": "PlantUML の図を描画する。",
   "config.enableEmoji": ":rocket: などの絵文字ショートコードを変換する。",
+  "config.scrollPreviewWithEditor": "テキストエディターをスクロールしたときに、プレビューもスクロールする。",
+  "config.scrollEditorWithPreview": "プレビューをスクロールしたときに、テキストエディターもスクロールする。",
   "config.variables": "{{name}} に展開するグローバル変数。",
   "config.catchChatLinks": "実験的な機能です。読書ウィンドウを開いている間、Claude Code のチャットの Markdown リンクを、テキストエディターを開かずに直接表示します。実行中の Claude Code 拡張機能の関数を差し替えるため、更新後に動かなくなることがあります。リンクがチャットの列に開くようになったら、オフにしてください。"
 }
