@@ -4,6 +4,7 @@
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node", "vscode"],
+    "paths": { "marked": ["../node_modules/marked"] },
     "noEmit": true
   },
   "include": ["extension", "webview", "shared", "scripts", "test", "../src/vite-env.d.ts", "../src/types/plantuml-core.d.ts"],
