@@ -49,6 +49,8 @@ export class PreviewPanel {
   lastRevealed: { uri: string; line: number; loadedImages: number } | undefined;
   /** The last target sent for the current file. */
   lastTarget: RevealTarget | undefined;
+  /** Number of times that something other than a reload moved the preview. */
+  moves = 0;
   /** Used by the editor tests. Number of highlights sent. */
   highlights = 0;
 
@@ -111,12 +113,14 @@ export class PreviewPanel {
     }
     if (document !== this.document) {
       const moved = document.uri.toString() !== this.document.uri.toString();
+      if (moved || reveal) this.moves++;
       this.document = document;
       this.updateTitle();
       if (moved) this.lastTarget = undefined;
       if (moved) this.onDidChangeUri?.(document.uri);
       this.sendDocument(reveal);
     } else if (reveal) {
+      this.moves++;
       this.sendReveal(reveal);
     }
   }
@@ -158,10 +162,12 @@ export class PreviewPanel {
     switch (event.kind) {
       case vscode.TextEditorSelectionChangeKind.Command:
         // Links, Quick Open, search results and so on.
+        this.moves++;
         this.sendReveal(targetOf(event.selections[0], true));
         return;
       case undefined:
         // The previous cursor position was restored.
+        this.moves++;
         this.sendReveal(targetOf(event.selections[0], false));
         return;
       default:

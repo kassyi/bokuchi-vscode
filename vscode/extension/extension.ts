@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { RevealTarget } from '../shared/protocol';
 import { isMarkdown, PreviewPanel, VIEW_TYPE } from './previewPanel';
-import { targetOf } from './revealTarget';
+import { isRequested, targetOf } from './revealTarget';
 import { EMPTY_URI, openFloatingWindow, ReadingWindow, registerEmptyDocument } from './readingWindow';
 
 /** Workspace state: whether the preview was a reading window, to restore it after a reload. */
@@ -43,15 +43,14 @@ async function attach(
   beside = false;
   const show = (shown: vscode.TextDocument, link?: vscode.TextEditor, reported = false) => {
     const same = shown.uri.toString() === preview.uri.toString();
-    // The cursor is on line 1 unless the link requested another line.
-    const target = link && link.selection.start.line > 0 ? targetOf(link.selection, true) : undefined;
+    const target = link && isRequested(link.selection) ? targetOf(link.selection, true) : undefined;
     const done = same && (!target || (reported && preview.lastTarget?.highlight && preview.lastTarget.start === target.start && preview.lastTarget.end === target.end));
     preview.show(shown, done ? undefined : (target ?? { start: 0, end: 0, highlight: false }));
   };
   const window = new ReadingWindow(panel, show, preview.parked, (close) => preview.whileClosing(close), (shown, selection) => {
     preview.show(shown, selection ? targetOf(selection, true) : { start: 0, end: 0, highlight: false });
     panel.reveal(panel.viewColumn);
-  });
+  }, () => preview.moves);
   reading = window;
   preview.onDidChangeUri = (uri) => window.watch(uri);
   window.watch(preview.uri);

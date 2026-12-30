@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { catchChatLinks, isMarkdownFile } from './chatLinks';
+import { isRequested } from './revealTarget';
 
 /** Webview type of the Claude Code chat tabs. VS Code adds a prefix to it. */
 const CHAT_VIEW_TYPE = 'claudeVSCodePanel';
@@ -95,6 +96,8 @@ export class ReadingWindow implements vscode.Disposable {
     private readonly whileClosing: (close: () => Thenable<unknown>) => Promise<void>,
     /** Shows a link that was caught before a text editor opened. */
     private readonly showLink: (document: vscode.TextDocument, selection?: vscode.Selection) => void,
+    /** Changes when the preview moves to another place. */
+    private readonly moves: () => number,
   ) {
     this.disposables.push(
       vscode.window.tabGroups.onDidChangeTabs(({ opened }) => {
@@ -176,6 +179,8 @@ export class ReadingWindow implements vscode.Disposable {
     };
     let listener: vscode.Disposable | undefined;
     let reported = false;
+    let editors: vscode.TextEditor[] = [];
+    let closed = false;
     const selected = new Promise<void>((resolve) => {
       listener = vscode.window.onDidChangeTextEditorSelection(({ textEditor, kind }) => {
         const requested = kind === vscode.TextEditorSelectionChangeKind.Command && !this.parked.has(textEditor);
@@ -201,8 +206,8 @@ export class ReadingWindow implements vscode.Disposable {
         if (vscode.window.tabGroups.all.some(({ activeTab }) => activeTab && markdownUri(activeTab)?.toString() === key)) this.show(document);
         return;
       }
-      const editors = misplacedEditors();
-      const hasLine = editors.some((editor) => editor.selection.start.line > 0);
+      editors = misplacedEditors();
+      const hasLine = editors.some((editor) => isRequested(editor.selection));
       for (const editor of editors) {
         if (isLast()) this.show(editor.document, editor, reported);
         // VS Code restores the cursor the next time. If it were already on the requested line, no event would report the link.
@@ -214,22 +219,32 @@ export class ReadingWindow implements vscode.Disposable {
       if (tabs.length === 0) return;
       // Close the tabs last. Bringing the preview to the front afterwards could cover a file that the next link has just opened.
       this.panel.reveal(this.panel.viewColumn);
-      await this.whileClosing(() => vscode.window.tabGroups.close(tabs, true));
-      // The selection can still be set on the object of a closed text editor, and no event reports it.
-      const late = () => editors.find((editor) => editor.selection.start.line > 0);
-      if (!hasLine) for (const end = Date.now() + LATE_SELECTION_MS; !late() && isLast() && !this.disposed && Date.now() < end; ) await sleep(20);
-      const link = hasLine ? undefined : late();
-      if (link && isLast() && !this.disposed) {
-        // The preview may have loaded the file again since the tab was closed.
-        const latest = await vscode.workspace.openTextDocument(uri);
-        if (isLast() && !this.disposed) this.show(latest, link);
-      }
-      // If a tab could not be closed, follow its links again.
-      for (const editor of editors) if (vscode.window.visibleTextEditors.includes(editor)) this.parked.delete(editor);
+      const moves = this.moves();
+      await this.whileClosing(async () => {
+        closed = await vscode.window.tabGroups.close(tabs, true);
+      });
+      if (closed && !hasLine) await this.showLate(uri, editors, () => isLast() && !this.disposed && this.moves() === moves);
     } catch (error) {
       console.error('Bokuchi: could not move the file to the reading window', error);
     } finally {
       listener?.dispose();
+      // If a tab could not be closed, follow its links again.
+      if (!closed) for (const editor of editors) this.parked.delete(editor);
+    }
+  }
+
+  /**
+   * A line can be selected after the tab was closed. No event reports it, but it is set on the object of the text editor.
+   * Only for closed text editors: in an open one, the user may have moved the cursor.
+   */
+  private async showLate(uri: vscode.Uri, closed: vscode.TextEditor[], isCurrent: () => boolean): Promise<void> {
+    for (const end = Date.now() + LATE_SELECTION_MS; isCurrent() && Date.now() < end; await sleep(20)) {
+      const link = closed.find((editor) => isRequested(editor.selection));
+      if (!link) continue;
+      // The preview may have loaded the file again since the tab was closed.
+      const document = await vscode.workspace.openTextDocument(uri);
+      if (isCurrent()) this.show(document, link);
+      return;
     }
   }
 
