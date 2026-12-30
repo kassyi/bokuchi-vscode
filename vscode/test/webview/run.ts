@@ -8,23 +8,20 @@ import http from 'node:http';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { contentSecurityPolicy } from '../../shared/csp.ts';
-import { fillHtml } from '../../shared/html.ts';
 import { fixture, fixtureVariables } from '../fixture.ts';
 
 const root = path.resolve(import.meta.dirname, '../../../dist/vscode/webview');
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-  const name = decodeURIComponent(url.pathname);
+  const name = decodeURIComponent((req.url ?? '/').split('?')[0]);
   const file = path.join(root, name === '/' ? 'index.html' : name);
   if (!file.startsWith(root) || !fs.existsSync(file)) return void res.writeHead(404).end();
   res.writeHead(200, {
     'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
     'content-security-policy': contentSecurityPolicy("'self'"),
   });
-  if (!file.endsWith('index.html')) return void res.end(fs.readFileSync(file));
-  res.end(fillHtml(fs.readFileSync(file, 'utf8'), '.', "'self'", url.searchParams.get('theme') ?? 'default'));
+  res.end(fs.readFileSync(file));
 });
 await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address() as { port: number };
@@ -378,54 +375,31 @@ try {
   });
   assert.ok(again.early > 0 && again.late >= shownLine - 1 && again.late < shownLine + 6, `scroll during an edit: ${JSON.stringify({ ...again, shownLine })}`);
 
-  // The page has the background of its theme before the script runs, and nothing changes it until the document is on screen.
-  for (const [theme, bodyClass, start] of [['auto', 'vscode-dark', 'dark'], ['darcula', 'vscode-light', 'darcula'], ['default', 'vscode-dark', 'default']]) {
-    const opening = await browser.newPage();
-    await opening.addInitScript((c) => {
-      const colors: string[] = [];
-      Object.assign(window, { colors, acquireVsCodeApi: () => ({ setState() {}, postMessage: (m: { type: string }) => Object.assign(window, { [`got_${m.type}`]: true }) }) });
-      // VS Code puts the class on body before the first paint.
-      new MutationObserver((_, o) => document.body && (document.body.classList.add(c), o.disconnect())).observe(document, { childList: true, subtree: true });
-      const sample = () => {
-        if (document.body) {
-          const color = getComputedStyle(document.body).backgroundColor;
-          if (color !== colors.at(-1)) colors.push(color);
-        }
-        requestAnimationFrame(sample);
-      };
-      sample();
-    }, bodyClass);
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    await opening.route('**/*.js', async (route) => {
-      await held;
-      await route.continue();
-    });
-    await opening.goto(`http://127.0.0.1:${port}/?theme=${start}`, { waitUntil: 'commit' });
-    await opening.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--color-background') !== '');
-    await opening.evaluate(() => {
-      (window as any).colors.length = 0;
-      return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    });
-    const early = await opening.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    release();
-    await opening.waitForFunction(() => (window as any).got_ready);
-    await opening.waitForTimeout(200);
-    await opening.evaluate(
-      ([t]) => {
-        const settings = { theme: t, zoom: 1, fontFamily: '', tableLayout: 'auto-wrap', enableKatex: true, enableMermaid: true, enablePlantUml: true, enableEmoji: true, variables: {}, language: 'en', settingsLabel: 'Settings' };
-        window.postMessage({ type: 'settings', settings }, '*');
-        window.postMessage({ type: 'document', uri: 'file:///g.md', path: '/g.md', content: '# shown' }, '*');
-      },
-      [theme],
-    );
-    await opening.waitForSelector('.markdown-preview h1');
-    await opening.waitForTimeout(200);
-    const expected = { dark: 'rgb(13, 17, 23)', darcula: 'rgb(43, 43, 43)', default: 'rgb(255, 255, 255)' }[start];
-    assert.equal(early, expected, `${theme}: the background before the script runs`);
-    assert.deepEqual(await opening.evaluate(() => (window as any).colors), [expected], `${theme}: the background does not change while opening`);
-    await opening.close();
-  }
+  // The page has the background of the editor until the theme is known, never the white default of upstream.
+  const opening = await browser.newPage();
+  await opening.addInitScript(() => {
+    const colors: string[] = [];
+    Object.assign(window, { colors, acquireVsCodeApi: () => ({ setState() {}, postMessage: (m: { type: string }) => Object.assign(window, { [`got_${m.type}`]: true }) }) });
+    const sample = () => {
+      document.documentElement?.style.setProperty('--vscode-editor-background', 'rgb(1, 2, 3)');
+      const color = document.querySelector('link') && document.body && getComputedStyle(document.body).backgroundColor;
+      if (color && color !== colors.at(-1)) colors.push(color);
+      requestAnimationFrame(sample);
+    };
+    sample();
+  });
+  await opening.goto(`http://127.0.0.1:${port}/`);
+  await opening.waitForFunction(() => (window as any).got_ready);
+  await opening.waitForTimeout(200);
+  await opening.evaluate(() => {
+    const settings = { theme: 'darcula', zoom: 1, fontFamily: '', tableLayout: 'auto-wrap', enableKatex: true, enableMermaid: true, enablePlantUml: true, enableEmoji: true, variables: {}, language: 'en', settingsLabel: 'Settings' };
+    window.postMessage({ type: 'settings', settings }, '*');
+    window.postMessage({ type: 'document', uri: 'file:///g.md', path: '/g.md', content: '# shown' }, '*');
+  });
+  await opening.waitForSelector('.markdown-preview h1');
+  await opening.waitForTimeout(200);
+  const colors: string[] = await opening.evaluate(() => (window as any).colors);
+  assert.deepEqual(colors.filter((c) => c !== 'rgba(0, 0, 0, 0)'), ['rgb(1, 2, 3)', 'rgb(43, 43, 43)'], 'the background while the preview opens');
 
   assert.deepEqual(problems, [], 'no CSP violations or exceptions');
   console.log(`Contract tests passed (${targets.length} lines revealed)`);

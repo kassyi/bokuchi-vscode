@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 import type { HostRequest, PreviewSettingsMessage, RevealTarget, ToHost, ToWebview } from '../shared/protocol';
-import { resolveTheme } from '../shared/theme';
 import { buildHtml } from './html';
 import { resolveAllowedImage } from './imagePath';
 import { targetOf } from './revealTarget';
@@ -18,8 +17,10 @@ export function isMarkdown(document: vscode.TextDocument): boolean {
 
 function readSettings(): PreviewSettingsMessage {
   const c = vscode.workspace.getConfiguration('bokuchi');
+  // VS Code does not check the type of a value in settings.json.
+  const theme = c.get<unknown>('theme');
   return {
-    theme: c.get('theme', 'auto'),
+    theme: typeof theme === 'string' ? theme : 'auto',
     zoom: c.get('zoom', 1),
     fontFamily: c.get('fontFamily', ''),
     tableLayout: c.get('tableLayout', 'auto-wrap'),
@@ -31,12 +32,6 @@ function readSettings(): PreviewSettingsMessage {
     language: vscode.env.language,
     settingsLabel: vscode.l10n.t('Open Bokuchi Settings'),
   };
-}
-
-/** The theme that the page starts with. The webview takes over once it has the settings. */
-function initialTheme(): string {
-  const { kind } = vscode.window.activeColorTheme;
-  return resolveTheme(readSettings().theme, kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast);
 }
 
 /** Whether one side follows the scrolling of the other. The built-in preview has settings with the same names. */
@@ -87,7 +82,7 @@ export class PreviewPanel {
     const root = vscode.Uri.joinPath(context.extensionUri, 'webview');
     panel.webview.options = { enableScripts: true, localResourceRoots: [root] };
     const preview = new PreviewPanel(panel, document, reveal, onDispose);
-    panel.webview.html = await buildHtml(panel.webview, root, initialTheme());
+    panel.webview.html = await buildHtml(panel.webview, root);
     return preview;
   }
 

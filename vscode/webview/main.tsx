@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Settings } from '@mui/icons-material';
 import { IconButton, Tooltip } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import type { PreviewSettingsMessage } from '../shared/protocol';
-import { resolveTheme } from '../shared/theme';
 import { onMessage, post, request, saveState } from './host';
 import { Revealer } from './reveal';
 import { ScrollSync } from './scrollSync';
@@ -85,10 +84,10 @@ function App() {
     return unsubscribe;
   }, []);
 
-  const theme = resolveTheme(settings?.theme ?? 'auto', vsCodeDark);
-  // Until the settings arrive, keep the theme that the extension wrote into the page.
+  const theme = !settings || settings.theme === 'auto' ? (vsCodeDark ? 'dark' : 'default') : settings.theme;
+  // Until the settings arrive, the page has the background of the editor, see overrides.css.
   const known = settings !== undefined;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (known) applyThemeToDocument(theme);
   }, [known, theme]);
 
