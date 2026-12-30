@@ -28,6 +28,8 @@ export type ToWebview =
   | { type: 'document'; uri: string; path: string; content: string; reveal?: RevealTarget }
   | { type: 'settings'; settings: PreviewSettingsMessage }
   | { type: 'reveal'; uri: string; reveal: RevealTarget }
+  /** The text editor scrolled. `line` is its top line (0-based). The fraction is the part of a wrapped line that is scrolled away. */
+  | { type: 'scroll'; uri: string; line: number }
   | { type: 'response'; id: number; ok: true; value?: unknown }
   | { type: 'response'; id: number; ok: false; error: string };
 
@@ -42,4 +44,6 @@ export type ToHost =
   | { type: 'ready' }
   /** A reveal finished. `line` is the first line of the block that was revealed (0-based). `loadedImages` is for the tests. */
   | { type: 'revealed'; uri: string; line: number; loadedImages: number }
+  /** The user scrolled the preview. `line` is the line at its top, as in `scroll`. */
+  | { type: 'scrolled'; uri: string; line: number }
   | { type: 'request'; id: number; request: HostRequest };

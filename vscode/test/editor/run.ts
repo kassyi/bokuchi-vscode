@@ -9,7 +9,7 @@ interface Result { name: string; ok: boolean; ms: number; error?: string; state?
 
 const here = import.meta.dirname;
 const stage = path.resolve(here, '../../../dist/vscode');
-const suites = process.argv[2] ? [process.argv[2]] : ['suite', 'reading', 'links'];
+const suites = process.argv[2] ? [process.argv[2]] : ['suite', 'scroll', 'reading', 'links'];
 const editors = findEditors();
 if (editors.length === 0) {
   console.error('code / antigravity-ide was not found.');

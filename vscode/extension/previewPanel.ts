@@ -3,6 +3,7 @@ import type { HostRequest, PreviewSettingsMessage, RevealTarget, ToHost, ToWebvi
 import { buildHtml } from './html';
 import { resolveAllowedImage } from './imagePath';
 import { targetOf } from './revealTarget';
+import { ScrollGate } from './scrollGate';
 
 export const VIEW_TYPE = 'bokuchi.preview';
 const UPDATE_DELAY_MS = 150;
@@ -31,6 +32,18 @@ function readSettings(): PreviewSettingsMessage {
   };
 }
 
+/** Whether one side follows the scrolling of the other. The built-in preview has settings with the same names. */
+function followsScroll(setting: 'scrollPreviewWithEditor' | 'scrollEditorWithPreview'): boolean {
+  return vscode.workspace.getConfiguration('bokuchi').get(setting, true);
+}
+
+/** The top line of the text editor. The fraction is the part of a wrapped line that is scrolled away. */
+function topOf(editor: vscode.TextEditor): number | undefined {
+  const start = editor.visibleRanges[0]?.start;
+  if (!start || start.line >= editor.document.lineCount) return undefined;
+  return start.line + start.character / (editor.document.lineAt(start.line).text.length + 1);
+}
+
 /** A preview that follows the text editor. Only one is open at a time. */
 export class PreviewPanel {
   private readonly disposables: vscode.Disposable[] = [];
@@ -44,6 +57,7 @@ export class PreviewPanel {
   readonly parked = new WeakSet<vscode.TextEditor>();
   /** Until then, another file becomes active only because the extension closed a tab. */
   private ignoreActiveUntil = 0;
+  private readonly gate = new ScrollGate();
   onDidChangeUri: ((uri: vscode.Uri) => void) | undefined;
   /** Used by the editor tests. */
   lastRevealed: { uri: string; line: number; loadedImages: number } | undefined;
@@ -53,6 +67,8 @@ export class PreviewPanel {
   moves = 0;
   /** Used by the editor tests. Number of highlights sent. */
   highlights = 0;
+  /** Used by the editor tests. Number of scroll positions sent to each side. */
+  readonly scrolls = { toPreview: 0, toEditor: 0 };
 
   static async create(
     context: vscode.ExtensionContext,
@@ -87,6 +103,7 @@ export class PreviewPanel {
         if (editor) this.follow(editor);
       }),
       vscode.window.onDidChangeTextEditorSelection((event) => this.onSelection(event)),
+      vscode.window.onDidChangeTextEditorVisibleRanges(({ textEditor }) => this.onEditorScroll(textEditor)),
       vscode.workspace.onDidChangeTextDocument((event) => {
         if (event.document === this.document && event.contentChanges.length > 0) this.scheduleUpdate();
       }),
@@ -115,6 +132,7 @@ export class PreviewPanel {
       const moved = document.uri.toString() !== this.document.uri.toString();
       if (moved || reveal) this.moves++;
       this.document = document;
+      this.gate.reset();
       this.updateTitle();
       if (moved) this.lastTarget = undefined;
       if (moved) this.onDidChangeUri?.(document.uri);
@@ -143,6 +161,41 @@ export class PreviewPanel {
     if (editor.document === this.document) return;
     // A requested line arrives later as a selection event. Start from the current cursor position.
     this.show(editor.document, targetOf(editor.selection, false));
+    // The cursor can be outside the view, so the scroll position decides.
+    this.onEditorScroll(editor);
+  }
+
+  private onEditorScroll(editor: vscode.TextEditor): void {
+    if (editor.document !== this.document || this.parked.has(editor)) return;
+    const line = topOf(editor);
+    if (line !== undefined && this.gate.accept(line)) this.sendScroll(line);
+  }
+
+  /** Moves the preview to where the text editor is now, for example after a reload. */
+  private scrollToEditor(preferred = vscode.window.activeTextEditor): void {
+    // The file can be open in several groups, each at another line.
+    const editor = [preferred, ...vscode.window.visibleTextEditors].find((e) => e?.document === this.document && !this.parked.has(e));
+    const line = editor && topOf(editor);
+    if (line !== undefined) this.sendScroll(line);
+  }
+
+  private sendScroll(line: number): void {
+    if (!this.ready || !followsScroll('scrollPreviewWithEditor')) return;
+    this.scrolls.toPreview++;
+    this.post({ type: 'scroll', uri: this.document.uri.toString(), line });
+  }
+
+  private scrollEditors(line: number): void {
+    if (!followsScroll('scrollEditorWithPreview')) return;
+    const row = Math.min(Math.max(0, Math.floor(line)), this.document.lineCount - 1);
+    const character = Math.floor(Math.min(Math.max(0, line - row), 1) * this.document.lineAt(row).text.length);
+    const range = this.document.validateRange(new vscode.Range(row, character, row + 1, 0));
+    for (const editor of vscode.window.visibleTextEditors) {
+      if (editor.document !== this.document || this.parked.has(editor)) continue;
+      this.gate.expect(line);
+      this.scrolls.toEditor++;
+      editor.revealRange(range, vscode.TextEditorRevealType.AtTop);
+    }
   }
 
   private onSelection(event: vscode.TextEditorSelectionChangeEvent): void {
@@ -169,6 +222,7 @@ export class PreviewPanel {
         // The previous cursor position was restored.
         this.moves++;
         this.sendReveal(targetOf(event.selections[0], false));
+        this.scrollToEditor(event.textEditor);
         return;
       default:
         // Ignore keyboard and mouse moves so the preview does not jump while editing.
@@ -209,7 +263,11 @@ export class PreviewPanel {
   private post(message: ToWebview): void {
     if ((message.type === 'document' || message.type === 'reveal') && message.reveal) {
       this.lastTarget = message.reveal;
-      if (message.reveal.highlight) this.highlights++;
+      if (message.reveal.highlight) {
+        this.highlights++;
+        // The text editor scrolls to the line as well. The preview already shows it, with some space above.
+        this.gate.expect();
+      }
     }
     if (this.ready) void this.panel.webview.postMessage(message);
   }
@@ -222,10 +280,14 @@ export class PreviewPanel {
         const reveal = this.pendingReveal;
         this.pendingReveal = undefined;
         this.sendDocument(reveal);
+        if (!reveal?.highlight) this.scrollToEditor();
         return;
       }
       case 'revealed':
         this.lastRevealed = { uri: message.uri, line: message.line, loadedImages: message.loadedImages };
+        return;
+      case 'scrolled':
+        if (message.uri === this.document.uri.toString()) this.scrollEditors(message.line);
         return;
       case 'request':
         this.handle(message.request).then(

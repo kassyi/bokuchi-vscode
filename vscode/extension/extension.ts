@@ -249,6 +249,6 @@ export function activate(context: vscode.ExtensionContext) {
   );
   // Lets the editor tests inspect the state.
   return {
-    state: () => current && { content: current.text, uri: current.uri.toString(), column: current.panel.viewColumn, revealed: current.lastRevealed, target: current.lastTarget, highlights: current.highlights },
+    state: () => current && { content: current.text, uri: current.uri.toString(), column: current.panel.viewColumn, revealed: current.lastRevealed, target: current.lastTarget, highlights: current.highlights, scrolls: { ...current.scrolls } },
   };
 }

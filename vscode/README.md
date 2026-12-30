@@ -26,7 +26,7 @@ For Antigravity, use `antigravity-ide` instead of `code` in the last line. Then 
 ## Usage
 
 1. Open a Markdown file and press the book icon at the top right. Bokuchi opens to the left of the text editor, in the same window. Hold Alt while clicking to open it in the same place, and press the book icon again to go back to the text editor.
-2. Leave it open, and it follows the Markdown file shown in the text editor.
+2. Leave it open, and it follows the Markdown file shown in the text editor. Scrolling either side scrolls the other. To turn this off, use `bokuchi.scrollPreviewWithEditor` and `bokuchi.scrollEditorWithPreview`.
 3. Click a link such as `a.md:50`, and Bokuchi also jumps to line 50 and highlights it. A link to a range such as `a.md:50-60` highlights all of its lines.
 
 ### Reading window
