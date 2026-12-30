@@ -59,7 +59,7 @@ export default defineConfig({
       { find: /^@tauri-apps\/plugin-dialog$/, replacement: shim('dialog.ts') },
       { find: /^@tauri-apps\/plugin-clipboard-manager$/, replacement: shim('clipboard.ts') },
       // vsce brings its own version of marked into vscode/node_modules. Use the one upstream uses.
-      { find: /^marked$/, replacement: path.join(upstream, 'node_modules/marked') },
+      { find: /^marked$/, replacement: path.join(upstream, 'node_modules/marked/lib/marked.esm.js') },
     ],
   },
   plugins: [replaceParser(), rejectUnknownTauri(), react()],
