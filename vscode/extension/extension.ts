@@ -41,11 +41,11 @@ async function attach(
   if (!inReadingWindow) return;
   locked = false;
   beside = false;
-  const show = (shown: vscode.TextDocument, link?: vscode.TextEditor) => {
+  const show = (shown: vscode.TextDocument, link?: vscode.TextEditor, reported = false) => {
     const same = shown.uri.toString() === preview.uri.toString();
     // The cursor is on line 1 unless the link requested another line.
     const target = link && link.selection.start.line > 0 ? targetOf(link.selection, true) : undefined;
-    const done = same && (!target || (preview.lastTarget?.highlight && preview.lastTarget.start === target.start && preview.lastTarget.end === target.end));
+    const done = same && (!target || (reported && preview.lastTarget?.highlight && preview.lastTarget.start === target.start && preview.lastTarget.end === target.end));
     preview.show(shown, done ? undefined : (target ?? { start: 0, end: 0, highlight: false }));
   };
   const window = new ReadingWindow(panel, show, preview.parked, (close) => preview.whileClosing(close), (shown, selection) => {
@@ -193,9 +193,18 @@ async function showSource(): Promise<void> {
 const GROUP_NAMES = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
 
 async function openSettings(extensionId: string, fromPreview: boolean): Promise<void> {
+  if (fromPreview && current && reading) {
+    // Next to the preview, so that a changed setting can be seen at once. The other groups are full of chats.
+    const { panel } = current;
+    if (!panel.active) panel.reveal(panel.viewColumn);
+    // The settings open next to the active group, and the focus takes a moment to reach another window.
+    for (let i = 0; i < 100 && !panel.active; i++) await sleep(10);
+    await vscode.commands.executeCommand('workbench.action.openSettings', { query: `@ext:${extensionId}`, openToSide: true });
+    return;
+  }
   // Antigravity ignores the group lock here, so focus the group next to the preview to keep the preview visible.
   const column = current?.panel.viewColumn;
-  const beside = fromPreview && !reading && column !== undefined && vscode.window.tabGroups.all.some((g) => g.viewColumn === column + 1);
+  const beside = fromPreview && column !== undefined && vscode.window.tabGroups.all.some((g) => g.viewColumn === column + 1);
   if (beside) await vscode.commands.executeCommand(`workbench.action.focus${GROUP_NAMES[column]}EditorGroup`);
   await vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${extensionId}`);
   // The preview sometimes takes the focus back in between, and the settings open on top of it.

@@ -84,8 +84,11 @@ export class ReadingWindow implements vscode.Disposable {
 
   constructor(
     private readonly panel: vscode.WebviewPanel,
-    /** `link` is the text editor that a link has just opened. It is not passed when the file only follows or reloads. */
-    private readonly show: (document: vscode.TextDocument, link?: vscode.TextEditor) => void,
+    /**
+     * `link` is the text editor that a link has just opened. It is not passed when the file only follows or reloads.
+     * `reported` tells that an event has already reported its line to the preview.
+     */
+    private readonly show: (document: vscode.TextDocument, link?: vscode.TextEditor, reported?: boolean) => void,
     /** Editors whose cursor is moved by us, so the preview must not follow it. */
     private readonly parked: WeakSet<vscode.TextEditor>,
     /** Runs the closing of tabs, during which the preview must not follow the active editor. */
@@ -172,10 +175,13 @@ export class ReadingWindow implements vscode.Disposable {
       return vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === key && e.viewColumn !== undefined && columns.has(e.viewColumn));
     };
     let listener: vscode.Disposable | undefined;
+    let reported = false;
     const selected = new Promise<void>((resolve) => {
       listener = vscode.window.onDidChangeTextEditorSelection(({ textEditor, kind }) => {
         const requested = kind === vscode.TextEditorSelectionChangeKind.Command && !this.parked.has(textEditor);
-        if (requested && textEditor.document.uri.toString() === key) resolve();
+        if (!requested || textEditor.document.uri.toString() !== key) return;
+        reported = true;
+        resolve();
       });
     });
     try {
@@ -198,7 +204,7 @@ export class ReadingWindow implements vscode.Disposable {
       const editors = misplacedEditors();
       const hasLine = editors.some((editor) => editor.selection.start.line > 0);
       for (const editor of editors) {
-        if (isLast()) this.show(editor.document, editor);
+        if (isLast()) this.show(editor.document, editor, reported);
         // VS Code restores the cursor the next time. If it were already on the requested line, no event would report the link.
         this.parked.add(editor);
         editor.selection = new vscode.Selection(0, 0, 0, 0);

@@ -120,6 +120,25 @@ exports.run = async () => {
       editor.selection = new vscode.Selection(range(line).start, range(line).end);
     }, () => read(b, line, 4)());
   }
+  for (const time of ['first', 'second']) {
+    await check(`a late line is highlighted the ${time} time`, async () => {
+      before = api.state().highlights;
+      const editor = await vscode.window.showTextDocument(b, { viewColumn: chats[0].viewColumn });
+      await sleep(300);
+      editor.selection = new vscode.Selection(range(51).start, range(51).end);
+    }, () => read(b, 51, 4)() && api.state().highlights > before);
+  }
+  const settings = () => groups().flatMap((g) => g.tabs).filter((t) => /Settings|設定/.test(t.label));
+  await check('the settings do not cover the reading window', async () => {
+    await vscode.commands.executeCommand('bokuchi.openSettings', true);
+    if (!(await until(() => settings().length === 1))) throw new Error('the settings did not open');
+    await sleep(500);
+    // Again while they are open.
+    await vscode.commands.executeCommand('bokuchi.openSettings', true);
+    await sleep(500);
+  }, () => isPreview(reader()?.activeTab) && settings().length === 1 && settings()[0].group.viewColumn === reader().viewColumn + 1);
+  await vscode.window.tabGroups.close(settings());
+  await until(() => groups().length === 4);
   await check('a change on disk is shown although no tab is open', async () => {
     await claudeIn(reopened, 1, chats[0].viewColumn);
     if (!(await until(read(reopened, 1, 4)))) throw new Error('the file did not open');
