@@ -27,11 +27,17 @@ For Antigravity, use `antigravity-ide` instead of `code` in the last line. Then 
 
 1. Open a Markdown file and press the book icon at the top right. Bokuchi opens to the left of the text editor, in the same window. Hold Alt while clicking to open it in the same place, and press the book icon again to go back to the text editor.
 2. Leave it open, and it follows the Markdown file shown in the text editor.
-3. Click a link such as `a.md:50`, and Bokuchi also jumps to line 50 and highlights it.
+3. Click a link such as `a.md:50`, and Bokuchi also jumps to line 50 and highlights it. A link to a range such as `a.md:50-60` highlights all of its lines.
+
+### Reading window
+
+When many Claude Code chats are open side by side, a file opened from a chat ends up in a column too narrow to read. Run **Bokuchi: Open Reading Window** from the Command Palette, then widen the new window or move it to another screen. While it is open, a Markdown file that opens among the chats moves there. To keep a file open among the chats, double-click it in the Explorer. Close the window to turn this off.
+
+The file still appears among the chats for a moment. To avoid that, turn on `bokuchi.catchChatLinks` (experimental, off by default). Links in the chats then go straight to the reading window, and files opened in any other way stay where they are. It changes functions of the Claude Code extension while it runs, so an update of that extension can break it. If links open among the chats and stay there, turn it off.
 
 Edit in the text editor. Editing in the preview, Marp and export are not supported yet.
 
-The preview follows the light or dark theme of VS Code. The gear icon at the top right of the preview opens the settings (`bokuchi.*`).
+The preview follows the light or dark theme of VS Code. The gear icon at the top right of the preview opens the settings (`bokuchi.*`). In the reading window, they open next to the preview.
 
 ## Development
 

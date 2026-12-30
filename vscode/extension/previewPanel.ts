@@ -2,17 +2,16 @@ import * as vscode from 'vscode';
 import type { HostRequest, PreviewSettingsMessage, RevealTarget, ToHost, ToWebview } from '../shared/protocol';
 import { buildHtml } from './html';
 import { resolveAllowedImage } from './imagePath';
+import { targetOf } from './revealTarget';
 
 export const VIEW_TYPE = 'bokuchi.preview';
 const UPDATE_DELAY_MS = 150;
+/** How long a line requested in another file stays valid. */
+const EARLY_MS = 3000;
 
 export function isMarkdown(document: vscode.TextDocument): boolean {
   // Do not follow read-only documents such as git:.
   return document.languageId === 'markdown' && (document.uri.scheme === 'file' || document.uri.scheme === 'untitled');
-}
-
-function targetOf(selection: vscode.Selection, highlight: boolean): RevealTarget {
-  return { start: selection.start.line, end: selection.end.line, highlight };
 }
 
 function readSettings(): PreviewSettingsMessage {
@@ -39,8 +38,21 @@ export class PreviewPanel {
   private updateTimer: NodeJS.Timeout | undefined;
   /** Reveal target that arrived before the webview was ready. */
   private pendingReveal: RevealTarget | undefined;
+  /** A line that was requested in a file before the preview switched to that file. */
+  private early: { uri: string; target: RevealTarget; at: number } | undefined;
+  /** Editors whose cursor the extension moved itself. */
+  readonly parked = new WeakSet<vscode.TextEditor>();
+  /** Until then, another file becomes active only because the extension closed a tab. */
+  private ignoreActiveUntil = 0;
+  onDidChangeUri: ((uri: vscode.Uri) => void) | undefined;
   /** Used by the editor tests. */
   lastRevealed: { uri: string; line: number; loadedImages: number } | undefined;
+  /** The last target sent for the current file. */
+  lastTarget: RevealTarget | undefined;
+  /** Number of times that something other than a reload moved the preview. */
+  moves = 0;
+  /** Used by the editor tests. Number of highlights sent. */
+  highlights = 0;
 
   static async create(
     context: vscode.ExtensionContext,
@@ -88,18 +100,44 @@ export class PreviewPanel {
     return this.document.uri;
   }
 
+  get text(): string {
+    return this.document.getText();
+  }
+
   /** Switches the document. For the same document, only applies `reveal`. */
   show(document: vscode.TextDocument, reveal?: RevealTarget): void {
+    const { early } = this;
+    if (early?.uri === document.uri.toString()) {
+      this.early = undefined;
+      if (!reveal?.highlight && Date.now() - early.at < EARLY_MS) reveal = early.target;
+    }
     if (document !== this.document) {
+      const moved = document.uri.toString() !== this.document.uri.toString();
+      if (moved || reveal) this.moves++;
       this.document = document;
       this.updateTitle();
+      if (moved) this.lastTarget = undefined;
+      if (moved) this.onDidChangeUri?.(document.uri);
       this.sendDocument(reveal);
     } else if (reveal) {
+      this.moves++;
       this.sendReveal(reveal);
     }
   }
 
+  /** Runs `close`. The editor behind the closed tab, or in another group, becomes active; the preview must not switch to it. */
+  async whileClosing(close: () => Thenable<unknown>): Promise<void> {
+    this.ignoreActiveUntil = Infinity;
+    try {
+      await close();
+    } finally {
+      // The event arrives shortly after the tab has closed.
+      this.ignoreActiveUntil = Date.now() + 300;
+    }
+  }
+
   private follow(editor: vscode.TextEditor): void {
+    if (Date.now() < this.ignoreActiveUntil) return;
     if (!isMarkdown(editor.document)) return;
     // Do not compare URIs: a file that was closed and opened again has a new document, and the old one gets no more edits.
     if (editor.document === this.document) return;
@@ -108,14 +146,28 @@ export class PreviewPanel {
   }
 
   private onSelection(event: vscode.TextEditorSelectionChangeEvent): void {
-    if (event.textEditor.document !== this.document) return;
+    if (this.parked.has(event.textEditor)) return;
+    const { document } = event.textEditor;
+    if (document !== this.document) {
+      if (document.uri.toString() !== this.document.uri.toString()) {
+        // Across windows, the line can be selected before the preview switches to the file.
+        if (event.kind === vscode.TextEditorSelectionChangeKind.Command) {
+          this.early = { uri: document.uri.toString(), target: targetOf(event.selections[0], true), at: Date.now() };
+        }
+        return;
+      }
+      // The file was opened again, and its line was selected before anything else reported the new document.
+      this.show(document);
+    }
     switch (event.kind) {
       case vscode.TextEditorSelectionChangeKind.Command:
         // Links, Quick Open, search results and so on.
+        this.moves++;
         this.sendReveal(targetOf(event.selections[0], true));
         return;
       case undefined:
         // The previous cursor position was restored.
+        this.moves++;
         this.sendReveal(targetOf(event.selections[0], false));
         return;
       default:
@@ -155,6 +207,10 @@ export class PreviewPanel {
   }
 
   private post(message: ToWebview): void {
+    if ((message.type === 'document' || message.type === 'reveal') && message.reveal) {
+      this.lastTarget = message.reveal;
+      if (message.reveal.highlight) this.highlights++;
+    }
     if (this.ready) void this.panel.webview.postMessage(message);
   }
 

@@ -90,6 +90,25 @@ The `kind` of the selection event decides what to follow.
 - For 3 seconds after a reveal, it corrects the position while diagrams and images change the layout. Scrolling or any other input stops this.
 - If the cursor is already on the line, clicking the same link again fires no selection event, so Bokuchi does not move.
 
+### Reading window
+
+`Bokuchi: Open Reading Window` puts the preview in a floating window of its own. `readingWindow.ts` watches for Markdown tabs that open in one of these places, shows the file in the preview and closes the tab:
+
+- a group that has a Claude Code chat
+- the group of the preview
+- a new group with only that file, next to one of the above. A column that was already there does not count
+
+- The tab closes as soon as the link has selected its line. A link without a line sends nothing more, so its tab closes 250 ms after the text editor has appeared. Files with unsaved changes and pinned tabs are never closed.
+- A line can also come after the tab has closed, most often for the first link after a start. No event reports it, but the selection is still set on the `TextEditor` object, so Bokuchi reads it from there for 3 seconds. It stops when the preview moves to another place, and it ignores text editors that stayed open.
+- Before the tab closes, the cursor goes back to line 1. VS Code restores it the next time, and a link to the line where it already is would fire no selection event.
+- Column 1 is always in the main window. Unless it has a chat, files there stay, and the preview only follows them.
+- With the tab closed, no document event reports a change, so a file watcher loads the file again.
+- After the window is created, moving files does not depend on the active group. In tests with several windows, the focus often did not follow to another window, while the column of the preview was always right.
+- The gear icon opens the settings next to the preview with the undocumented argument `openToSide`. That means next to the active group, so Bokuchi first waits up to 1 second for the preview to get the focus.
+- Only preview tabs are moved. Links in a chat open preview tabs; a double click in the Explorer makes a normal tab, which stays. A single click in the Explorer looks the same as a link. When `workbench.editor.enablePreview` is off, every tab is moved.
+- With `bokuchi.catchChatLinks`, no tab opens at all. `chatLinks.ts` replaces `showTextDocument` and `executeCommand` in the `vscode` object that the extension host created for Claude Code. Claude Code gets a stand-in for the text editor and selects the lines of the link in it. No tab is moved in this mode, because a tab among the chats was then not opened by a link. If the functions cannot be replaced, tabs are moved as before. If Claude Code opens links in some other way after an update, this cannot be detected, which is why the setting is off by default. Checked with Claude Code 2.1.358. The idea comes from [VS Code Bridge for Claude Code](https://github.com/Klaster1/vscode-bridge-for-claude-code).
+- The API does not tell which window a group is in. A Markdown file moved to a floating window of its own can therefore count as "next to a chat" and move to the reading window.
+
 ## 4. Mapping Lines to the Preview
 
 Bokuchi replaces variables and math before rendering, which shifts the lines. The wrapper computes the original line and adds it to the HTML.
@@ -110,7 +129,7 @@ flowchart LR
 - Math is not left to the diff. `mathLines.ts` repeats the replacement and counts the lines that each expression took.
 - The wrapper reproduces the order in which marked renders blocks and compares them one by one. After a mismatch, it adds no more line numbers.
 - Some lines have no number: `:::shake`, raw HTML and the first line of a GitHub Alert. Revealing one goes to the block before it.
-- In code blocks and tables, only the matching line is highlighted.
+- In code blocks and tables, only the matching lines are highlighted. A range can span several blocks.
 
 ### `path:line` links inside the preview (not implemented)
 
@@ -185,6 +204,9 @@ vscode/
   extension/              extension host side
     extension.ts          commands, restoring after a reload
     previewPanel.ts       following the text editor
+    readingWindow.ts      moving files from the chats to their own window
+    chatLinks.ts          catching the links of the chats
+    revealTarget.ts       lines covered by a selection
     imagePath.ts          image path validation
   webview/                webview side
     main.tsx              mounts Preview.tsx
@@ -205,18 +227,20 @@ vscode/
 
 ## Appendix B. Test Results
 
-2026-12-29, based on `ef5c9c1`, VS Code 1.151.1 and Antigravity IDE 1.107.0.
+2026-12-30, based on `ef5c9c1`, VS Code 1.151.1 and Antigravity IDE 1.107.0.
 
 | Check | Result |
 | :--- | :--- |
-| Unit tests | 75 passed |
-| Contract tests | All 34 lines revealed, no CSP violations |
-| Editor tests | 20 of 20 passed in both editors |
+| Unit tests | 130 passed |
+| Contract tests | All 34 lines and the ranges between them revealed, no CSP violations |
+| Editor tests | 68 of 68 passed in both editors |
+| Links clicked in the real Claude Code chat (2.1.358), `bokuchi.catchChatLinks` on | Passed in both editors |
 | Three upstream versions from August to October (prototype) | Built. Only task list items lost their line numbers |
 
 Not tested:
 
-- Real clicks in the Claude Code chat (the same sequence of API calls was used instead)
+- Real clicks in the Claude Code chat with the normal preview (the same sequence of API calls was used instead)
+- Restoring the reading window after a reload
 - Terminal links and search results
 - Remote SSH / WSL
 

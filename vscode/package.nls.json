@@ -3,6 +3,7 @@
   "command.openToSide": "Open Bokuchi to the Left",
   "command.open": "Open Bokuchi",
   "command.showSource": "Show Source",
+  "command.openReadingWindow": "Open Reading Window",
   "command.openSettings": "Open Settings",
   "config.theme": "Theme of the preview. auto follows the VS Code color theme (light or dark).",
   "config.zoom": "Zoom level of the preview.",
@@ -12,5 +13,6 @@
   "config.enableMermaid": "Render Mermaid diagrams.",
   "config.enablePlantUml": "Render PlantUML diagrams.",
   "config.enableEmoji": "Convert emoji shortcodes such as :rocket:.",
-  "config.variables": "Global variables expanded from {{name}}."
+  "config.variables": "Global variables expanded from {{name}}.",
+  "config.catchChatLinks": "Experimental. While the reading window is open, show Markdown links of the Claude Code chats there directly, without opening a text editor first. This changes functions of the Claude Code extension while it runs and may stop working after an update. If links then open among the chats, turn this off."
 }

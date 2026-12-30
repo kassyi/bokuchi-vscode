@@ -1,11 +1,18 @@
 import * as vscode from 'vscode';
 import type { RevealTarget } from '../shared/protocol';
 import { isMarkdown, PreviewPanel, VIEW_TYPE } from './previewPanel';
+import { isRequested, targetOf } from './revealTarget';
+import { EMPTY_URI, openFloatingWindow, ReadingWindow, registerEmptyDocument } from './readingWindow';
+
+/** Workspace state: whether the preview was a reading window, to restore it after a reload. */
+const READING_KEY = 'readingWindow';
 
 const MARKER_SCHEME = 'bokuchi-marker';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 let current: PreviewPanel | undefined;
+/** Set while the preview has a window of its own. */
+let reading: ReadingWindow | undefined;
 /** Whether we locked the group of the preview. VS Code also restores the lock after a reload. */
 let locked = false;
 /** Whether the preview has its own group next to the text editor. */
@@ -18,12 +25,59 @@ async function attach(
   panel: vscode.WebviewPanel,
   document: vscode.TextDocument,
   reveal?: RevealTarget,
+  inReadingWindow = false,
 ): Promise<void> {
-  current = await PreviewPanel.create(context, panel, document, reveal, () => {
+  const preview = await PreviewPanel.create(context, panel, document, reveal, () => {
     if (current?.panel === panel) current = undefined;
+    if (inReadingWindow) {
+      reading?.dispose();
+      reading = undefined;
+    }
     // The tab and the panel close in no fixed order, so check on both events.
     unlockLastGroup();
   });
+  current = preview;
+  void context.workspaceState.update(READING_KEY, inReadingWindow);
+  if (!inReadingWindow) return;
+  locked = false;
+  beside = false;
+  const show = (shown: vscode.TextDocument, link?: vscode.TextEditor, reported = false) => {
+    const same = shown.uri.toString() === preview.uri.toString();
+    const target = link && isRequested(link.selection) ? targetOf(link.selection, true) : undefined;
+    const done = same && (!target || (reported && preview.lastTarget?.highlight && preview.lastTarget.start === target.start && preview.lastTarget.end === target.end));
+    preview.show(shown, done ? undefined : (target ?? { start: 0, end: 0, highlight: false }));
+  };
+  const window = new ReadingWindow(panel, show, preview.parked, (close) => preview.whileClosing(close), (shown, selection) => {
+    preview.show(shown, selection ? targetOf(selection, true) : { start: 0, end: 0, highlight: false });
+    panel.reveal(panel.viewColumn);
+  }, () => preview.moves);
+  reading = window;
+  preview.onDidChangeUri = (uri) => window.watch(uri);
+  window.watch(preview.uri);
+}
+
+function createPanel(showOptions: { viewColumn: vscode.ViewColumn; preserveFocus?: boolean }): vscode.WebviewPanel {
+  // Keep the page alive while hidden so diagrams are not rendered again. There is only one panel, so this does not add up.
+  return vscode.window.createWebviewPanel(VIEW_TYPE, 'Bokuchi', showOptions, {
+    enableScripts: true,
+    enableFindWidget: true,
+    retainContextWhenHidden: true,
+  });
+}
+
+/** Opens the preview in a window of its own, for files opened from a column that is too narrow to read in. */
+async function openReadingWindow(context: vscode.ExtensionContext): Promise<void> {
+  if (current && reading) {
+    current.panel.reveal(current.panel.viewColumn);
+    return;
+  }
+  const active = vscode.window.activeTextEditor?.document;
+  const uri = active && isMarkdown(active) ? active.uri : (current?.uri ?? EMPTY_URI);
+  const document = await vscode.workspace.openTextDocument(uri);
+  const panel = createPanel({ viewColumn: await openFloatingWindow() });
+  const previous = current;
+  await attach(context, panel, document, undefined, true);
+  previous?.panel.dispose();
 }
 
 /** Title bar buttons pass the file. Clicking one does not activate its editor group. */
@@ -89,7 +143,12 @@ async function open(context: vscode.ExtensionContext, uri: unknown, left: boolea
     return;
   }
   const { selection, document } = editor;
-  const reveal: RevealTarget = { start: selection.start.line, end: selection.end.line, highlight: true };
+  const reveal = targetOf(selection, true);
+  if (current && reading) {
+    current.show(document, reveal);
+    current.panel.reveal(current.panel.viewColumn);
+    return;
+  }
   const { viewColumn: column } = await vscode.window.showTextDocument(document, { viewColumn: editor.viewColumn });
   beside = left;
   const previous = current;
@@ -101,13 +160,7 @@ async function open(context: vscode.ExtensionContext, uri: unknown, left: boolea
     }
   }
   const viewColumn = left ? await addGroupLeft(groupId) : vscode.ViewColumn.Active;
-  const panel = vscode.window.createWebviewPanel(
-    VIEW_TYPE,
-    'Bokuchi',
-    { viewColumn, preserveFocus: left },
-    // Keep the page alive while hidden so diagrams are not rendered again. There is only one panel, so this does not add up.
-    { enableScripts: true, enableFindWidget: true, retainContextWhenHidden: true },
-  );
+  const panel = createPanel({ viewColumn, preserveFocus: left });
   const attached = attach(context, panel, document, reveal);
   if (left) {
     await lockGroup(viewColumn);
@@ -119,17 +172,18 @@ async function open(context: vscode.ExtensionContext, uri: unknown, left: boolea
   await attached;
 }
 
-function enqueueOpen(context: vscode.ExtensionContext, uri: unknown, left: boolean, groupId?: number): Promise<void> {
-  const result = queue.then(() => open(context, uri, left, groupId));
+function enqueue(action: () => Promise<void>): Promise<void> {
+  const result = queue.then(action);
   queue = result.catch(() => {});
   return result;
 }
 
 async function showSource(): Promise<void> {
-  if (!current) return;
+  if (!current || current.uri.scheme === EMPTY_URI.scheme) return;
   const uri = current.uri.toString();
   const visible = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === uri);
   const group = vscode.window.tabGroups.all.find((g) => g.tabs.some((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === uri));
+  if (!group) reading?.keepNext(current.uri);
   // An explicit column ignores the lock, so a closed file would cover the preview.
   const fallback = beside ? vscode.ViewColumn.Beside : current.panel.viewColumn;
   await vscode.window.showTextDocument(current.uri, { viewColumn: visible?.viewColumn ?? group?.viewColumn ?? fallback });
@@ -138,6 +192,15 @@ async function showSource(): Promise<void> {
 const GROUP_NAMES = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
 
 async function openSettings(extensionId: string, fromPreview: boolean): Promise<void> {
+  if (fromPreview && current && reading) {
+    // Next to the preview, so that a changed setting can be seen at once. The other groups are full of chats.
+    const { panel } = current;
+    if (!panel.active) panel.reveal(panel.viewColumn);
+    // The settings open next to the active group, and the focus takes a moment to reach another window.
+    for (let i = 0; i < 100 && !panel.active; i++) await sleep(10);
+    await vscode.commands.executeCommand('workbench.action.openSettings', { query: `@ext:${extensionId}`, openToSide: true });
+    return;
+  }
   // Antigravity ignores the group lock here, so focus the group next to the preview to keep the preview visible.
   const column = current?.panel.viewColumn;
   const beside = fromPreview && column !== undefined && vscode.window.tabGroups.all.some((g) => g.viewColumn === column + 1);
@@ -161,8 +224,10 @@ function unlockLastGroup(): void {
 export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.workspace.registerTextDocumentContentProvider(MARKER_SCHEME, { provideTextDocumentContent: () => '' }),
-    vscode.commands.registerCommand('bokuchi.openToSide', (uri, source?: { groupId?: number }) => enqueueOpen(context, uri, true, source?.groupId)),
-    vscode.commands.registerCommand('bokuchi.open', (uri) => enqueueOpen(context, uri, false)),
+    vscode.commands.registerCommand('bokuchi.openToSide', (uri, source?: { groupId?: number }) => enqueue(() => open(context, uri, true, source?.groupId))),
+    vscode.commands.registerCommand('bokuchi.open', (uri) => enqueue(() => open(context, uri, false))),
+    vscode.commands.registerCommand('bokuchi.openReadingWindow', () => enqueue(() => openReadingWindow(context))),
+    registerEmptyDocument(),
     vscode.commands.registerCommand('bokuchi.showSource', showSource),
     vscode.commands.registerCommand('bokuchi.openSettings', (fromPreview) =>
       openSettings(context.extension.id, fromPreview === true || current?.panel.active === true),
@@ -174,7 +239,8 @@ export function activate(context: vscode.ExtensionContext) {
           if (current || !state?.uri) throw new Error('Nothing to restore');
           locked = true;
           beside = true;
-          await attach(context, panel, await vscode.workspace.openTextDocument(vscode.Uri.parse(state.uri, true)));
+          const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(state.uri, true));
+          await attach(context, panel, document, undefined, context.workspaceState.get(READING_KEY, false));
         } catch {
           panel.dispose();
         }
@@ -183,6 +249,6 @@ export function activate(context: vscode.ExtensionContext) {
   );
   // Lets the editor tests inspect the state.
   return {
-    state: () => current && { uri: current.uri.toString(), column: current.panel.viewColumn, revealed: current.lastRevealed },
+    state: () => current && { content: current.text, uri: current.uri.toString(), column: current.panel.viewColumn, revealed: current.lastRevealed, target: current.lastTarget, highlights: current.highlights },
   };
 }

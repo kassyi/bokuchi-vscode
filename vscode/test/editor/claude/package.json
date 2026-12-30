@@ -1,0 +1,9 @@
+{
+  "name": "claude-code",
+  "publisher": "anthropic",
+  "version": "0.0.0",
+  "description": "Stands in for Claude Code in the editor tests. Opens links the way version 2.1.358 does.",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "contributes": {}
+}
