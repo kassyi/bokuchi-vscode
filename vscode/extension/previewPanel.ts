@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { HostRequest, PreviewSettingsMessage, RevealTarget, ToHost, ToWebview } from '../shared/protocol';
+import { resolveTheme } from '../shared/theme';
 import { buildHtml } from './html';
 import { resolveAllowedImage } from './imagePath';
 import { targetOf } from './revealTarget';
@@ -30,6 +31,12 @@ function readSettings(): PreviewSettingsMessage {
     language: vscode.env.language,
     settingsLabel: vscode.l10n.t('Open Bokuchi Settings'),
   };
+}
+
+/** The theme that the page starts with. The webview takes over once it has the settings. */
+function initialTheme(): string {
+  const { kind } = vscode.window.activeColorTheme;
+  return resolveTheme(readSettings().theme, kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast);
 }
 
 /** Whether one side follows the scrolling of the other. The built-in preview has settings with the same names. */
@@ -80,7 +87,7 @@ export class PreviewPanel {
     const root = vscode.Uri.joinPath(context.extensionUri, 'webview');
     panel.webview.options = { enableScripts: true, localResourceRoots: [root] };
     const preview = new PreviewPanel(panel, document, reveal, onDispose);
-    panel.webview.html = await buildHtml(panel.webview, root);
+    panel.webview.html = await buildHtml(panel.webview, root, initialTheme());
     return preview;
   }
 

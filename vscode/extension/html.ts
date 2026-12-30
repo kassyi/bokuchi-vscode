@@ -1,11 +1,8 @@
 import * as vscode from 'vscode';
-import { contentSecurityPolicy } from '../shared/csp';
+import { fillHtml } from '../shared/html';
 
-/** Adds the CSP to the index.html built by Vite and rewrites asset URLs for the webview. */
-export async function buildHtml(webview: vscode.Webview, root: vscode.Uri): Promise<string> {
+/** Reads the index.html built by Vite and prepares it for the webview. */
+export async function buildHtml(webview: vscode.Webview, root: vscode.Uri, theme: string): Promise<string> {
   const source = new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, 'index.html')));
-  const base = webview.asWebviewUri(root).toString();
-  return source
-    .replace(/(src|href)="\.\//g, `$1="${base}/`)
-    .replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(webview.cspSource)}">`);
+  return fillHtml(source, webview.asWebviewUri(root).toString(), webview.cspSource, theme);
 }

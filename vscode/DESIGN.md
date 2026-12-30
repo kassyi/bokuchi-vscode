@@ -166,6 +166,8 @@ The content is synced in one direction only. Editing checkboxes and tables in th
 
 The CSP allows scripts only from the extension's own files. `style-src` needs `'unsafe-inline'`. Marp is disabled because its inline scripts are blocked.
 
+The extension writes the theme into `data-theme` of the initial HTML (`shared/html.ts`), so that no white background shows before the script of the webview runs. The webview leaves it alone until it has the settings.
+
 ## 6. Keeping Up with Upstream
 
 ```sh
@@ -234,7 +236,7 @@ vscode/
     vsCodeTheme.ts        light or dark theme of the editor
     variables.ts          variable expansion
     shims/                stand-ins for @tauri-apps/*
-  shared/                 postMessage types, CSP
+  shared/                 postMessage types, CSP, initial HTML, choice of the theme
   scripts/                update, package, scope check
   test/                   unit / webview (contract tests) / editor
 .github/workflows/vscode-extension.yml
@@ -246,7 +248,7 @@ vscode/
 
 | Check | Result |
 | :--- | :--- |
-| Unit tests | 142 passed |
+| Unit tests | 151 passed |
 | Contract tests | All 34 lines and the ranges between them revealed, no CSP violations |
 | Editor tests | 76 of 76 passed in both editors |
 | Scroll sync with 8,000 blocks | The preview moved within 34 ms (two frames) |
