@@ -7,6 +7,8 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@tauri-apps\/api\/core$/, replacement: path.join(import.meta.dirname, 'webview/shims/core.ts') },
+      // vsce brings its own version of marked into vscode/node_modules. Use the one upstream uses.
+      { find: /^marked$/, replacement: path.join(import.meta.dirname, '../node_modules/marked') },
     ],
   },
 });

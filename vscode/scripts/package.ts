@@ -14,6 +14,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'ut
 delete manifest.type;
 delete manifest.scripts;
 delete manifest.devDependencies;
+delete manifest.overrides;
 fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify(manifest, null, 2));
 for (const file of ['README.md', 'package.nls.json', 'package.nls.ja.json', 'l10n']) {
   fs.cpSync(path.join(here, file), path.join(stage, file), { recursive: true });
