@@ -3,6 +3,11 @@ body {
   padding: 0;
 }
 
+/* Before the theme is known, the upstream default would show a white page in a dark editor. */
+html:not([data-theme]) body {
+  background: var(--vscode-editor-background, transparent);
+}
+
 /* Editing is not implemented, so prevent changes that would not be saved. */
 .markdown-preview .markdown-checkbox {
   pointer-events: none;

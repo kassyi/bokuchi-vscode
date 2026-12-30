@@ -375,6 +375,32 @@ try {
   });
   assert.ok(again.early > 0 && again.late >= shownLine - 1 && again.late < shownLine + 6, `scroll during an edit: ${JSON.stringify({ ...again, shownLine })}`);
 
+  // The page has the background of the editor until the theme is known, never the white default of upstream.
+  const opening = await browser.newPage();
+  await opening.addInitScript(() => {
+    const colors: string[] = [];
+    Object.assign(window, { colors, acquireVsCodeApi: () => ({ setState() {}, postMessage: (m: { type: string }) => Object.assign(window, { [`got_${m.type}`]: true }) }) });
+    const sample = () => {
+      document.documentElement?.style.setProperty('--vscode-editor-background', 'rgb(1, 2, 3)');
+      const color = document.querySelector('link') && document.body && getComputedStyle(document.body).backgroundColor;
+      if (color && color !== colors.at(-1)) colors.push(color);
+      requestAnimationFrame(sample);
+    };
+    sample();
+  });
+  await opening.goto(`http://127.0.0.1:${port}/`);
+  await opening.waitForFunction(() => (window as any).got_ready);
+  await opening.waitForTimeout(200);
+  await opening.evaluate(() => {
+    const settings = { theme: 'darcula', zoom: 1, fontFamily: '', tableLayout: 'auto-wrap', enableKatex: true, enableMermaid: true, enablePlantUml: true, enableEmoji: true, variables: {}, language: 'en', settingsLabel: 'Settings' };
+    window.postMessage({ type: 'settings', settings }, '*');
+    window.postMessage({ type: 'document', uri: 'file:///g.md', path: '/g.md', content: '# shown' }, '*');
+  });
+  await opening.waitForSelector('.markdown-preview h1');
+  await opening.waitForTimeout(200);
+  const colors: string[] = await opening.evaluate(() => (window as any).colors);
+  assert.deepEqual(colors.filter((c) => c !== 'rgba(0, 0, 0, 0)'), ['rgb(1, 2, 3)', 'rgb(43, 43, 43)'], 'the background while the preview opens');
+
   assert.deepEqual(problems, [], 'no CSP violations or exceptions');
   console.log(`Contract tests passed (${targets.length} lines revealed)`);
 } finally {

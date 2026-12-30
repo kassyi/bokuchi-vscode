@@ -17,8 +17,10 @@ export function isMarkdown(document: vscode.TextDocument): boolean {
 
 function readSettings(): PreviewSettingsMessage {
   const c = vscode.workspace.getConfiguration('bokuchi');
+  // VS Code does not check the type of a value in settings.json.
+  const theme = c.get<unknown>('theme');
   return {
-    theme: c.get('theme', 'auto'),
+    theme: typeof theme === 'string' ? theme : 'auto',
     zoom: c.get('zoom', 1),
     fontFamily: c.get('fontFamily', ''),
     tableLayout: c.get('tableLayout', 'auto-wrap'),

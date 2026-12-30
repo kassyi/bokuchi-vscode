@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Settings } from '@mui/icons-material';
 import { IconButton, Tooltip } from '@mui/material';
@@ -85,7 +85,11 @@ function App() {
   }, []);
 
   const theme = !settings || settings.theme === 'auto' ? (vsCodeDark ? 'dark' : 'default') : settings.theme;
-  useEffect(() => applyThemeToDocument(theme), [theme]);
+  // Until the settings arrive, the page has the background of the editor, see overrides.css.
+  const known = settings !== undefined;
+  useLayoutEffect(() => {
+    if (known) applyThemeToDocument(theme);
+  }, [known, theme]);
 
   useEffect(() => {
     if (!settings) return;

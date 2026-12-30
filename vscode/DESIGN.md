@@ -166,6 +166,8 @@ The content is synced in one direction only. Editing checkboxes and tables in th
 
 The CSP allows scripts only from the extension's own files. `style-src` needs `'unsafe-inline'`. Marp is disabled because its inline scripts are blocked.
 
+The default background of upstream is white. Until the webview has the settings and knows the theme, `overrides.css` shows the background color of the editor instead, so a dark editor does not flash.
+
 ## 6. Keeping Up with Upstream
 
 ```sh
@@ -248,7 +250,7 @@ vscode/
 | :--- | :--- |
 | Unit tests | 142 passed |
 | Contract tests | All 34 lines and the ranges between them revealed, no CSP violations |
-| Editor tests | 76 of 76 passed in both editors |
+| Editor tests | 82 of 82 passed in both editors |
 | Scroll sync with 8,000 blocks | The preview moved within 34 ms (two frames) |
 | Links clicked in the real Claude Code chat (2.1.358), `bokuchi.catchChatLinks` on | Passed in both editors |
 | Three upstream versions from August to October (prototype) | Built. Only task list items lost their line numbers |
